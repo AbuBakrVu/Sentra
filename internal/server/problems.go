@@ -231,6 +231,14 @@ func (e *Engine) Eval(h *Host, now time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	if h.Kind == kindService {
+		// Периодическая сверка могла прочитать хост до сохранения нового результата.
+		var err error
+		h, err = e.st.Host(h.ID)
+		if err != nil {
+			return
+		}
+	}
 	openList, err := e.st.OpenProblemsForHost(h.ID)
 	if err != nil {
 		log.Printf("проблемы %s: %v", h.ID, err)
@@ -248,6 +256,13 @@ func (e *Engine) Eval(h *Host, now time.Time) {
 	gone, _ := h.Meta["gone"].(float64)
 	probe, message := probeCondition(h, now)
 	switch {
+	case h.Kind == kindService:
+		if probe == "offline" {
+			want["offline"] = desired{"down", 2, "Служба недоступна · " + message, 0}
+		}
+		if probe == "waiting" {
+			return
+		}
 	case h.Kind == kindPing:
 		if probe == "offline" {
 			want["offline"] = desired{"down", 2, message, 0}

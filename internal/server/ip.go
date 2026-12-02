@@ -25,6 +25,9 @@ type PingResult struct {
 
 // Если SNMP устарел, свежий ответ на ping отличает потерю метрик от потери связи.
 func probeCondition(h *Host, now time.Time) (string, string) {
+	if h.Kind == kindService {
+		return serviceCondition(h, now)
+	}
 	p := h.Ping
 	fresh := p != nil && now.Sub(time.Unix(p.Checked, 0)) < offlineAfter
 	if h.Kind == kindSNMP && h.LastSeen > 0 && now.Sub(time.Unix(h.LastSeen, 0)) >= offlineAfter && fresh && p.State == "up" {

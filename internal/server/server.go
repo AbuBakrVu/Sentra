@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/vmware/{id}/trust", s.admin(s.trustVMW))
 	m.HandleFunc("GET /api/snmp", s.admin(s.listSNMP))
 	m.HandleFunc("POST /api/ip", s.admin(s.addIP))
+	m.HandleFunc("POST /api/services", s.admin(s.addService))
 	m.HandleFunc("POST /api/snmp", s.admin(s.addSNMP))
 	m.HandleFunc("PUT /api/snmp/{id}", s.admin(s.updateSNMP))
 	m.HandleFunc("DELETE /api/snmp/{id}", s.admin(s.deleteSNMP))

@@ -29,6 +29,7 @@ export function subtitle(h) {
   if (h.kind === 'vmw-host') return ['Хост ESXi', m.esx_version, m.cluster && `кластер ${m.cluster}`].filter(Boolean).join(', ')
   if (h.kind === 'vmw-vm') return [`ВМ, ${m.maxcpu} vCPU, ${bytesShort(m.maxmem)}`, m.ip].filter(Boolean).join(', ')
   if (h.kind === 'ping') return `Ping, ${h.meta?.addr}`
+  if (h.kind === 'service') return m.target
   if (h.kind === 'snmp') return [m.vendor || 'SNMP', m.addr?.replace(/:161$/, '')].filter(Boolean).join(', ')
   if (h.kind === 'pbs') return [m.datastore, m.namespace].filter(Boolean).join(' / ')
   return [h.inventory?.os_name, h.inventory?.ips?.[0]].filter(Boolean).join(', ')
@@ -63,6 +64,9 @@ export function groups(list) {
     } else if (h.kind === 'snmp') {
       key = 'snmp'
       title = 'Сетевые устройства'
+    } else if (h.kind === 'service') {
+      key = 'service'
+      title = 'Службы'
     } else if (h.kind === 'pbs') {
       key = 'pbs'
       title = 'Резервные копии (PBS)'
@@ -74,20 +78,20 @@ export function groups(list) {
     out.get(key).items.push(h)
   }
   const gs = [...out.values()]
-  const flat = (g) => g.key === 'agents' || g.key === 'ping' || g.key === 'snmp' || g.key === 'pbs' // группы без узла виртуализации
+  const flat = (g) => ['agents', 'ping', 'snmp', 'service', 'pbs'].includes(g.key) // группы без узла виртуализации
   // несколько подключений Proxmox или VMware: узлы с одинаковыми именами различаем по кластеру
   const many = new Set(gs.filter((g) => !flat(g)).map((g) => g.src)).size > 1
   if (many) for (const g of gs) if (!flat(g)) g.title = `${g.src}: ${groupLabel(g.title)}`
   // сначала серверы и сетевые устройства, затем по кластеру, внутри по номеру узла: pve2 раньше pve10
-  const rank = { agents: 0, ping: 1, snmp: 1, pbs: 2 }
+  const rank = { agents: 0, ping: 1, snmp: 1, service: 2, pbs: 2 }
   gs.sort((a, b) => (rank[a.key] ?? 3) - (rank[b.key] ?? 3)
     || (a.src || '').localeCompare(b.src || '', 'ru') || a.title.localeCompare(b.title, 'ru', { numeric: true }))
   for (const g of gs) {
-    if (g.key === 'ping' || g.key === 'snmp' || g.key === 'pbs') g.items.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))
+    if (flat(g) && g.key !== 'agents') g.items.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))
     else if (g.key !== 'agents') g.items.sort((a, b) => (kindOrder[a.kind] ?? 2) - (kindOrder[b.kind] ?? 2))
     const vms = g.items.filter(isGuest)
     const running = vms.filter((h) => h.status !== 'stopped' && h.status !== 'offline').length
-    g.note = g.key === 'ping' ? 'Проверка доступности по ICMP' : g.key === 'agents'
+    g.note = g.key === 'ping' ? 'Проверка доступности по ICMP' : g.key === 'service' ? 'Доступность по HTTP/HTTPS или TCP' : g.key === 'agents'
       ? `${g.items.length} ${plural(g.items.length, 'сервер', 'сервера', 'серверов')} с агентом`
       : g.key === 'snmp'
       ? `${g.items.length} ${plural(g.items.length, 'устройство', 'устройства', 'устройств')} по SNMP`
@@ -179,7 +183,10 @@ function Tile({ h }) {
         <span className={`badge s-${h.status}`}>{statusText[h.status]}</span>
       </div>
       <div className="tile-sub">{subtitle(h)}</div>
-      {h.kind === 'ping' ? (
+      {h.kind === 'service' ? (
+        <p className="tile-note">{h.status === 'ok' ? [m.service_http_status && `HTTP ${m.service_http_status}`, ms(m.service_rtt_ms)].filter(Boolean).join(' · ')
+          : h.last_seen > 0 ? `Последняя проверка ${ago(h.last_seen)}` : 'Ожидается первая проверка'}</p>
+      ) : h.kind === 'ping' ? (
         <p className="tile-note">{h.ping ? `Последняя проверка: ${ago(h.ping.checked_at)}${h.ping.state === 'up' ? `, ${ms(h.ping.rtt_ms)}` : ''}` : 'Ожидается первая проверка'}</p>
       ) : h.status === 'stopped' ? (
         <p className="tile-note">{h.meta?.status === 'suspended' ? 'Приостановлена' : 'Выключена'} в {virtName(h)}</p>

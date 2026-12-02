@@ -35,6 +35,13 @@ const categories = [
     ],
   },
   {
+    id: 'services', title: 'Службы', subtitle: 'HTTP, HTTPS, TCP',
+    description: 'Проверка сайтов и сетевых служб с сервера Sentra.',
+    items: [
+      { title: 'Служба', detail: 'Проверка по URL или TCP-порту', href: '/add/service', action: 'Добавить', keywords: 'http https tcp сайт веб порт служба доступность' },
+    ],
+  },
+  {
     id: 'internet', title: 'Интернет', subtitle: 'канал связи',
     description: 'Доступность интернета, задержка и потери пакетов.',
     items: [
@@ -58,6 +65,7 @@ function useConnectionCounts(refresh) {
         servers: live.filter((h) => h.kind === 'agent').length,
         virtualization: virtualization.size + live.filter((h) => h.kind === 'pbs').length,
         network: live.filter((h) => h.kind === 'snmp' || h.kind === 'ping').length,
+        services: live.filter((h) => h.kind === 'service').length,
       }))
     }).catch(() => {})
     api.inet().then(({ config }) => {

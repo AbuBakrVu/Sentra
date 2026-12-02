@@ -9,6 +9,7 @@ import { ProblemRows } from './Problems.jsx'
 import Fresh from '../Fresh.jsx'
 import { marksFor } from '../marks.js'
 import SNMPPorts from './SNMPPorts.jsx'
+import { ms } from './Internet.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
 
@@ -60,8 +61,10 @@ export default function HostPage({ id, canManage }) {
 
   async function remove() {
     const detail = h.kind === 'pbs' ? ' Резервные копии в PBS сохранятся.'
-      : isPVE(h) || h.kind === 'ping' ? '' : h.kind === 'snmp' ? ' Настройки SNMP на самом устройстве останутся, их можно выключить отдельно.' : ' Агент на сервере нужно будет остановить отдельно.'
-    if (!confirm(`Удалить «${h.name}» из мониторинга? История графиков сохранится в хранилище, но устройство пропадёт из панели.${detail}`)) return
+      : isPVE(h) || h.kind === 'ping' || h.kind === 'service' ? '' : h.kind === 'snmp' ? ' Настройки SNMP на самом устройстве останутся, их можно выключить отдельно.' : ' Агент на сервере нужно будет остановить отдельно.'
+    const message = h.kind === 'service' ? `Удалить проверку «${h.name}» из мониторинга?`
+      : `Удалить «${h.name}» из мониторинга? История графиков сохранится в хранилище, но устройство пропадёт из панели.${detail}`
+    if (!confirm(message)) return
     try { await api.remove(id); navigate('/') } catch (err) { alert(err.message) }
   }
 
@@ -69,6 +72,7 @@ export default function HostPage({ id, canManage }) {
   if (!h) return <p className="muted">Загружаем…</p>
 
   const inv = h.inventory, m = h.last_metrics || {}, meta = h.meta || {}
+  const isService = h.kind === 'service'
   const isSNMP = h.kind === 'snmp'
   const staleSNMP = isSNMP && (h.snmp_poll_failed || !h.last_seen || Date.now() / 1000 - h.last_seen >= 180)
   const isPBS = h.kind === 'pbs'
@@ -89,7 +93,15 @@ export default function HostPage({ id, canManage }) {
     ...(ping?.state === 'up' ? [['Время ответа', `${ping.rtt_ms.toLocaleString('ru-RU')} мс`]] : []),
     ...(ping?.last_reply ? [['Последний ответ на ping', new Date(ping.last_reply * 1000).toLocaleString('ru-RU')]] : []),
   ]
-  const facts = h.kind === 'ping' ? [['Тип', 'Проверка доступности по ICMP'], ['IP-адрес', meta.addr], ...pingFacts] : isPBS ? [
+  const serviceFacts = [
+    ['Тип проверки', meta.protocol === 'tcp' ? 'TCP' : 'HTTP / HTTPS'],
+    ['Адрес', meta.target],
+    ['Интервал', `каждые ${meta.interval < 60 ? meta.interval + ' с' : meta.interval / 60 + ' мин'}`],
+    ...(m.service_http_status != null ? [['Код ответа', m.service_http_status]] : []),
+    ...(m.service_rtt_ms != null ? [['Время ответа', ms(m.service_rtt_ms)]] : []),
+    ['Последняя проверка', h.last_seen ? new Date(h.last_seen * 1000).toLocaleString('ru-RU') : 'Ожидается'],
+  ]
+  const facts = isService ? serviceFacts : h.kind === 'ping' ? [['Тип', 'Проверка доступности по ICMP'], ['IP-адрес', meta.addr], ...pingFacts] : isPBS ? [
     ['Адрес PBS', meta.url],
     ['Хранилище', meta.datastore],
     ['Пространство имён', meta.namespace || 'Корневое'],
@@ -134,6 +146,7 @@ export default function HostPage({ id, canManage }) {
 
   const charts = {
     ping: [],
+    service: [],
     pbs: meta.space_total ? [['disk', 'Заполнение хранилища']] : [],
     'pve-node': [['cpu', 'Процессор'], ['mem', 'Память'], ['disk', 'Заполнение хранилищ'], ['load', 'Средняя нагрузка (load average)']],
     'pve-qemu': [['cpu', 'Процессор'], ['mem', 'Память'], ['net', 'Сеть'], ...(m.disk_max_mount ? [['disk', 'Диск']] : [])],
@@ -168,7 +181,7 @@ export default function HostPage({ id, canManage }) {
         <p className="lead">
           <span className={`badge s-${h.status}`}>{statusText[h.status]}</span>
           {h.issues.length > 0 && <span> {h.issues.join(', ')}</span>}
-          {h.last_seen > 0 && <Fresh at={h.last_seen * 1000} label={h.kind === 'ping' ? 'Последний ответ' : 'Данные получены'} stale={180} />}
+          {!isService && h.last_seen > 0 && <Fresh at={h.last_seen * 1000} label={h.kind === 'ping' ? 'Последний ответ' : 'Данные получены'} stale={180} />}
         </p>
       </div>
 

@@ -1,4 +1,5 @@
 import AddIP from './AddIP.jsx'
+import AddService from './AddService.jsx'
 import AddServer from './AddServer.jsx'
 import AddProxmox from './AddProxmox.jsx'
 import AddPBS from './AddPBS.jsx'
@@ -11,6 +12,7 @@ export function equipmentSetup(path, inDialog = false) {
   if (snmpDevice) return <AddSNMP key={snmpDevice} initialDevice={snmpDevice} inDialog={inDialog} />
 
   switch (path) {
+    case '/add/service': return <AddService inDialog={inDialog} />
     case '/add/ip': return <AddIP inDialog={inDialog} />
     case '/add/linux': return <AddServer inDialog={inDialog} />
     case '/add/proxmox': return <AddProxmox inDialog={inDialog} />
