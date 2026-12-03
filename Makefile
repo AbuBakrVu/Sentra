@@ -2,15 +2,19 @@ VERSION ?= 0.3.0
 LDFLAGS = -s -w -X main.version=$(VERSION)
 export GOFLAGS = -mod=vendor
 
-.PHONY: all web agents server run clean
+.PHONY: all web agents windows-agent server run clean
 
 all: web agents server
 
 web:
 	cd web && npm ci --no-audit --no-fund && npm run build
 
-agents:
-	for a in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=$$a go build -trimpath -ldflags "$(LDFLAGS)" -o bin/agents/sentra-agent-linux-$$a ./cmd/sentra-agent; done
+agents: windows-agent
+	set -e; for a in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=$$a go build -trimpath -ldflags "$(LDFLAGS)" -o bin/agents/sentra-agent-linux-$$a ./cmd/sentra-agent; done
+
+windows-agent:
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/agents/sentra-agent-windows-amd64.exe ./cmd/sentra-agent
+	cp cmd/sentra-agent/Install-SentraAgent.ps1 bin/agents/
 
 server:
 	CGO_ENABLED=1 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/sentra-server ./cmd/sentra-server

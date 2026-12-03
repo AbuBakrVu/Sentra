@@ -205,7 +205,9 @@ function HostSearch() {
   const load = () => { if (!list) api.hosts().then(setList).catch(() => setList([])) }
   const needle = q.trim().toLowerCase()
   const found = !needle || !list ? [] : list.filter((h) =>
-    [h.name, h.meta?.addr, h.meta?.ip, h.inventory?.hostname, ...(h.inventory?.ips || []), h.meta?.node].filter(Boolean).some((x) => String(x).toLowerCase().includes(needle))).slice(0, 8)
+    [h.name, h.meta?.addr, h.meta?.ip, h.inventory?.hostname, ...(h.inventory?.ips || []), h.meta?.node,
+      h.agent?.name, h.agent?.inventory?.hostname, ...(h.agent?.inventory?.ips || [])]
+      .filter(Boolean).some((x) => String(x).toLowerCase().includes(needle))).slice(0, 8)
 
   const go = (h) => { setQ(''); setOpen(false); setList(null); ref.current?.blur(); navigate(`/hosts/${h.id}`) }
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -228,7 +230,7 @@ function HostSearch() {
         <div className="search-pop" role="listbox">
           {found.length === 0 ? <p className="muted">Ничего не нашлось</p> : found.map((h, i) => (
             <button key={h.id} role="option" aria-selected={i === sel} className={i === sel ? 'sel' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => go(h)}>
-              <span className={`dot s-${h.status}`} aria-hidden="true" />{h.name}<small>{h.inventory?.ips?.[0] || h.meta?.node || ''}</small>
+              <span className={`dot s-${h.status}`} aria-hidden="true" />{h.name}<small>{h.inventory?.ips?.[0] || h.agent?.inventory?.ips?.[0] || h.meta?.node || ''}</small>
             </button>
           ))}
         </div>

@@ -118,6 +118,9 @@ var hostColumns = []struct{ name, def string }{
 	{"ext_id", "TEXT NOT NULL DEFAULT ''"},    // qemu/100, node/pve1
 	{"meta", "TEXT NOT NULL DEFAULT '{}'"},    // данные из Proxmox: узел, vmid, статус
 	{"ping_result", "TEXT NOT NULL DEFAULT 'null'"},
+	{"pve_smbios_uuid", "TEXT NOT NULL DEFAULT ''"},
+	{"pve_smbios_next", "INTEGER NOT NULL DEFAULT 0"},
+	{"pve_smbios_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"maint_until", "INTEGER NOT NULL DEFAULT 0"}, // режим обслуживания до (unix)
 	{"maint_comment", "TEXT NOT NULL DEFAULT ''"}, // кто и зачем включил
 }
@@ -160,6 +163,9 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(problemsSchema); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(windowsSchema); err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -290,10 +296,15 @@ func (s *Store) DeleteSession(tok string) {
 // ---------- токены подключения ----------
 
 const enrollTTL = 24 * time.Hour
+const windowsEnrollPrefix = "w."
 
 func (s *Store) NewEnrollToken() (string, time.Time, error) {
-	tok := randToken(18)
-	exp := time.Now().Add(enrollTTL)
+	return s.newEnrollToken("", enrollTTL)
+}
+
+func (s *Store) newEnrollToken(prefix string, ttl time.Duration) (string, time.Time, error) {
+	tok := prefix + randToken(18)
+	exp := time.Now().Add(ttl)
 	s.db.Exec(`DELETE FROM enroll_tokens WHERE expires_at<?`, time.Now().Unix())
 	_, err := s.db.Exec(`INSERT INTO enroll_tokens(token_hash, expires_at, created_at) VALUES(?,?,?)`,
 		sha(tok), exp.Unix(), time.Now().Unix())
@@ -301,7 +312,8 @@ func (s *Store) NewEnrollToken() (string, time.Time, error) {
 }
 
 func (s *Store) UseEnrollToken(tok string) bool {
-	r, err := s.db.Exec(`UPDATE enroll_tokens SET uses=uses+1 WHERE token_hash=? AND expires_at>?`, sha(tok), time.Now().Unix())
+	oneUse := strings.HasPrefix(tok, windowsEnrollPrefix)
+	r, err := s.db.Exec(`UPDATE enroll_tokens SET uses=uses+1 WHERE token_hash=? AND expires_at>? AND (NOT ? OR uses=0)`, sha(tok), time.Now().Unix(), oneUse)
 	if err != nil {
 		return false
 	}
@@ -318,18 +330,19 @@ func (s *Store) EnrollTokenValid(tok string) bool {
 // ---------- хосты ----------
 
 type Host struct {
-	Ping        *PingResult     `json:"ping,omitempty"`
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Inventory   proto.Inventory `json:"inventory"`
-	LastSeen    int64           `json:"last_seen"`
-	LastMetrics map[string]any  `json:"last_metrics"`
-	CreatedAt   int64           `json:"created_at"`
-	Kind        string          `json:"kind"`
-	SourceID    string          `json:"source_id,omitempty"`
-	Meta        map[string]any  `json:"meta"`
-	MaintUntil  int64           `json:"maint_until"`
-	MaintNote   string          `json:"maint_comment"`
+	Ping          *PingResult     `json:"ping,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Inventory     proto.Inventory `json:"inventory"`
+	LastSeen      int64           `json:"last_seen"`
+	LastMetrics   map[string]any  `json:"last_metrics"`
+	CreatedAt     int64           `json:"created_at"`
+	Kind          string          `json:"kind"`
+	SourceID      string          `json:"source_id,omitempty"`
+	PVESMBIOSUUID string          `json:"-"`
+	Meta          map[string]any  `json:"meta"`
+	MaintUntil    int64           `json:"maint_until"`
+	MaintNote     string          `json:"maint_comment"`
 }
 
 // RegisterHost создаёт хост или перевыпускает ключ существующему (по machine-id).
@@ -353,12 +366,17 @@ func (s *Store) RegisterHost(inv proto.Inventory) (id, key string, err error) {
 	return
 }
 
-func (s *Store) CheckHostKey(id, key string) bool {
-	var h string
-	if err := s.db.QueryRow(`SELECT key_hash FROM hosts WHERE id=? AND kind='agent'`, id).Scan(&h); err != nil {
-		return false
+func (s *Store) authenticateAgent(id, key string) (string, bool) {
+	var hash, rawInventory string
+	if err := s.db.QueryRow(`SELECT key_hash, inventory FROM hosts WHERE id=? AND kind='agent'`, id).Scan(&hash, &rawInventory); err != nil {
+		return "", false
 	}
-	return subtle.ConstantTimeCompare([]byte(h), []byte(sha(key))) == 1
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(sha(key))) != 1 {
+		return "", false
+	}
+	var inv proto.Inventory
+	_ = json.Unmarshal([]byte(rawInventory), &inv)
+	return inv.OS, true
 }
 
 func (s *Store) TouchHost(id string, ts int64, last map[string]any, inv *proto.Inventory) error {
@@ -376,7 +394,7 @@ func scanHost(sc interface{ Scan(...any) error }) (*Host, error) {
 	var h Host
 	var inv, lm, ping string
 	var meta string
-	if err := sc.Scan(&h.ID, &h.Name, &inv, &h.LastSeen, &lm, &h.CreatedAt, &h.Kind, &h.SourceID, &meta, &h.MaintUntil, &h.MaintNote, &ping); err != nil {
+	if err := sc.Scan(&h.ID, &h.Name, &inv, &h.LastSeen, &lm, &h.CreatedAt, &h.Kind, &h.SourceID, &meta, &h.MaintUntil, &h.MaintNote, &ping, &h.PVESMBIOSUUID); err != nil {
 		return nil, err
 	}
 	json.Unmarshal([]byte(ping), &h.Ping)
@@ -389,7 +407,7 @@ func scanHost(sc interface{ Scan(...any) error }) (*Host, error) {
 	return &h, nil
 }
 
-const hostCols = `id, name, inventory, last_seen, last_metrics, created_at, kind, source_id, meta, maint_until, maint_comment, ping_result`
+const hostCols = `id, name, inventory, last_seen, last_metrics, created_at, kind, source_id, meta, maint_until, maint_comment, ping_result, pve_smbios_uuid`
 
 func (s *Store) Hosts() ([]*Host, error) {
 	rows, err := s.db.Query(`SELECT ` + hostCols + ` FROM hosts ORDER BY name COLLATE NOCASE`)
@@ -559,5 +577,7 @@ func (s *Store) PVEMachinesOn(sourceID, node string) int {
 }
 
 func (s *Store) MarkPVEGone(id string) {
-	s.db.Exec(`UPDATE hosts SET meta=json_set(meta, '$.gone', 1) WHERE id=?`, id)
+	s.db.Exec(`UPDATE hosts SET meta=json_set(meta, '$.gone', 1), pve_smbios_uuid='',
+		pve_smbios_next=0, pve_smbios_epoch=pve_smbios_epoch+1
+		WHERE id=? AND json_extract(meta, '$.gone') IS NOT 1`, id)
 }

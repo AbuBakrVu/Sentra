@@ -19,9 +19,11 @@ const pvePollEvery = 30 * time.Second
 
 // pvePoller опрашивает все подключения Proxmox и хранит прошлые счётчики сети.
 type pvePoller struct {
-	mu   sync.Mutex
-	prev map[string]netPrev // host id → прошлые netin/netout
-	kick chan string        // id подключения, которое нужно опросить сейчас
+	mu            sync.Mutex
+	prev          map[string]netPrev // host id → прошлые netin/netout
+	kick          chan string        // id подключения, которое нужно опросить сейчас
+	identityBusy  map[string]bool
+	identitySlots chan struct{}
 
 	wmu    sync.Mutex
 	warned map[string]bool // подключения, о которых уже предупредили в журнале
@@ -33,7 +35,8 @@ type netPrev struct {
 }
 
 func newPVEPoller() *pvePoller {
-	return &pvePoller{prev: map[string]netPrev{}, kick: make(chan string, 8)}
+	return &pvePoller{prev: map[string]netPrev{}, kick: make(chan string, 8),
+		identityBusy: map[string]bool{}, identitySlots: make(chan struct{}, 6)}
 }
 
 // StartPollers запускает фоновый опрос Proxmox и VMware. Останавливается с ctx.
@@ -120,6 +123,7 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 
 	seen := map[string]bool{}
 	var guests []guestJob // запущенные ВМ: спросить у гостевого агента про диски
+	var identities []guestJob
 	sum := map[string]any{"nodes": 0, "qemu": 0, "lxc": 0, "running": 0}
 	inc := func(k string) { sum[k] = sum[k].(int) + 1 }
 
@@ -239,6 +243,9 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 		if err != nil {
 			return fmt.Errorf("сохранение %s: %w", r.ID, err)
 		}
+		if kind == "pve-qemu" {
+			identities = append(identities, guestJob{hostID: id, node: r.Node, vmid: int(r.VMID)})
+		}
 		// сеть: Proxmox отдаёт счётчики с запуска машины, считаем скорость сами
 		if kind != "pve-node" && r.Status == "running" {
 			s.pve.mu.Lock()
@@ -284,6 +291,7 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 	}
 	s.st.PVEResult(src.ID, true, "", sum)
 	s.pollGuests(ctx, src, cl, guests)
+	s.pollPVEIdentities(ctx, src.ID, cl, identities)
 	return nil
 }
 

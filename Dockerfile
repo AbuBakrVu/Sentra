@@ -18,10 +18,13 @@ COPY web/embed.go web/embed.go
 COPY --from=web /src/web/dist web/dist
 ARG VERSION=0.3.0
 # агенты собираем без cgo, под обе архитектуры
-RUN for a in amd64 arm64; do \
+RUN set -e; for a in amd64 arm64; do \
       CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -mod=vendor -trimpath \
         -ldflags "-s -w -X main.version=$VERSION" -o /out/agents/sentra-agent-linux-$a ./cmd/sentra-agent; \
     done
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor -trimpath \
+      -ldflags "-s -w -X main.version=$VERSION" -o /out/agents/sentra-agent-windows-amd64.exe ./cmd/sentra-agent \
+    && cp cmd/sentra-agent/Install-SentraAgent.ps1 /out/agents/
 # сервер с SQLite (cgo), статически
 RUN CGO_ENABLED=1 go build -mod=vendor -trimpath \
       -ldflags "-s -w -X main.version=$VERSION -extldflags '-static'" -tags 'sqlite_omit_load_extension' \

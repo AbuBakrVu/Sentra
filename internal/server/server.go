@@ -87,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	// агент
 	m.HandleFunc("POST /api/agent/register", s.agentRegister)
 	m.HandleFunc("POST /api/agent/metrics", s.agentMetrics)
+	m.HandleFunc("POST /api/agent/windows-events", s.agentWindowsEvents)
 	m.HandleFunc("GET /install.sh", s.installScript)
 	m.HandleFunc("GET /download/{file}", s.download)
 	// интерфейс
@@ -101,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PUT /api/hosts/{id}/port-names", s.admin(s.putSNMPPortNames))
 	m.HandleFunc("DELETE /api/hosts/{id}", s.admin(s.deleteHost))
 	m.HandleFunc("GET /api/hosts/{id}/chart", s.auth(s.chart))
+	m.HandleFunc("GET /api/hosts/{id}/windows-events", s.admin(s.windowsEvents))
 	m.HandleFunc("POST /api/enroll", s.admin(s.newEnroll))
 	m.HandleFunc("GET /api/problems", s.auth(s.listProblems))
 	m.HandleFunc("POST /api/problems/{id}/ack", s.admin(s.ackProblem))
@@ -304,7 +306,7 @@ func (s *Server) agentRegister(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
-	if !s.st.UseEnrollToken(in.Token) {
+	if (in.Inventory.OS == "windows") != strings.HasPrefix(in.Token, windowsEnrollPrefix) || !s.st.UseEnrollToken(in.Token) {
 		httpErr(w, 403, "токен подключения недействителен или истёк, создайте новый в панели")
 		return
 	}
@@ -318,8 +320,8 @@ func (s *Server) agentRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentMetrics(w http.ResponseWriter, r *http.Request) {
-	id, key, ok := strings.Cut(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ":")
-	if !ok || !s.st.CheckHostKey(id, key) {
+	id, osName, ok := s.authorizeAgent(r)
+	if !ok {
 		httpErr(w, 401, "неизвестный агент")
 		return
 	}
@@ -338,12 +340,29 @@ func (s *Server) agentMetrics(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 503, "хранилище метрик недоступно")
 		return
 	}
-	if err := s.st.TouchHost(id, time.Now().Unix(), summarize(b.Samples), b.Inventory); err != nil {
+	last := summarize(b.Samples)
+	if osName == "windows" {
+		summarizeWindows(last, b.Samples)
+	}
+	if b.Inventory != nil && osName != "" {
+		b.Inventory.OS = osName
+	}
+	if err := s.st.TouchHost(id, time.Now().Unix(), last, b.Inventory); err != nil {
 		log.Printf("обновление хоста %s: %v", id, err)
 	} else if h, err := s.st.Host(id); err == nil {
 		s.eng.Eval(h, time.Now())
 	}
 	w.WriteHeader(204)
+}
+
+func (s *Server) authorizeAgent(r *http.Request) (id, osName string, ok bool) {
+	value, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	id, key, found := strings.Cut(value, ":")
+	if !bearer || !found || key == "" {
+		return "", "", false
+	}
+	osName, ok = s.st.authenticateAgent(id, key)
+	return id, osName, ok
 }
 
 // summarize сворачивает пакет в несколько чисел для плиток на обзоре.
@@ -442,7 +461,7 @@ var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]{10,64}$`)
 
 func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 	tok := r.URL.Query().Get("t")
-	if !tokenRe.MatchString(tok) || !s.st.EnrollTokenValid(tok) {
+	if !tokenRe.MatchString(tok) || strings.HasPrefix(tok, windowsEnrollPrefix) || !s.st.EnrollTokenValid(tok) {
 		// 200, а не 403: иначе curl -f промолчит и человек не увидит причину
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		fmt.Fprintln(w, `echo "Токен подключения недействителен или истёк. Создайте новую команду в панели." >&2; exit 1`)
@@ -457,7 +476,7 @@ var agentFileRe = regexp.MustCompile(`^sentra-agent-(linux|windows)-(amd64|arm64
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
-	if !agentFileRe.MatchString(name) {
+	if !agentFileRe.MatchString(name) && name != "Install-SentraAgent.ps1" {
 		http.NotFound(w, r)
 		return
 	}
@@ -474,6 +493,8 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 
 type hostView struct {
 	*Host
+	Agent          *hostView         `json:"agent,omitempty"`
+	ProxmoxStatus  string            `json:"proxmox_status,omitempty"`
 	WANChannels    []wanReading      `json:"wan_channels,omitempty"`
 	SNMPPortNames  map[string]string `json:"snmp_port_names,omitempty"`
 	SNMPPollFailed bool              `json:"snmp_poll_failed,omitempty"`
@@ -636,7 +657,7 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, combineHostViews(out, matchedPVEAgents(hs)))
 }
 
 func (s *Server) getHost(w http.ResponseWriter, r *http.Request, _ *User) {
@@ -645,7 +666,18 @@ func (s *Server) getHost(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 404, "хост не найден")
 		return
 	}
-	out, err := s.views([]*Host{h})
+	hs := []*Host{h}
+	if h.Kind == "pve-qemu" && h.PVESMBIOSUUID != "" {
+		all, err := s.st.Hosts()
+		if err != nil {
+			httpErr(w, 500, err.Error())
+			return
+		}
+		if agent := matchedPVEAgents(all)[h.ID]; agent != nil {
+			hs = append(hs, agent)
+		}
+	}
+	out, err := s.views(hs)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -656,6 +688,9 @@ func (s *Server) getHost(w http.ResponseWriter, r *http.Request, _ *User) {
 		if err == nil {
 			out[0].SNMPPollFailed = device.LastError != ""
 		}
+	}
+	if len(out) == 2 {
+		attachAgent(&out[0], out[1])
 	}
 	writeJSON(w, 200, out[0])
 }
@@ -715,9 +750,16 @@ func (s *Server) newEnroll(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	winToken, winExp, err := s.st.newEnrollToken(windowsEnrollPrefix, 30*time.Minute)
+	if err != nil {
+		httpErr(w, 500, err.Error())
+		return
+	}
 	base := s.publicURL(r)
 	cmd := fmt.Sprintf("curl -fsSk --pinnedpubkey 'sha256//%s' '%s/install.sh?t=%s' | sudo sh", s.pin, base, tok)
-	writeJSON(w, 200, map[string]any{"token": tok, "expires_at": exp.Unix(), "linux": cmd, "server": base})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"token": tok, "expires_at": exp.Unix(), "linux": cmd, "server": base, "pin": s.pin,
+		"windows_token": winToken, "windows_expires_at": winExp.Unix()})
 }
 
 // ---------- графики ----------

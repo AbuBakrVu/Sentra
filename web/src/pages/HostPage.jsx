@@ -10,6 +10,7 @@ import Fresh from '../Fresh.jsx'
 import { marksFor } from '../marks.js'
 import SNMPPorts from './SNMPPorts.jsx'
 import { ms } from './Internet.jsx'
+import WindowsDetails from './WindowsDetails.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
 
@@ -159,7 +160,7 @@ export default function HostPage({ id, canManage }) {
       ...(m.disk_max_mount ? [['disk', 'Заполнение дисков']] : []),
       ...(m.load1 != null ? [['load', 'Средняя нагрузка (load average)']] : []),
     ],
-  }[h.kind] || [['cpu', 'Процессор'], ['mem', 'Память'], ['disk', 'Заполнение дисков'], ['net', 'Сеть'], ['load', 'Средняя нагрузка (load average)']]
+  }[h.kind] || [['cpu', 'Процессор'], ['mem', 'Память'], ['disk', 'Заполнение дисков'], ['net', 'Сеть'], ...(inv.os === 'windows' ? [] : [['load', 'Средняя нагрузка (load average)']])]
 
   return (
     <>
@@ -179,7 +180,10 @@ export default function HostPage({ id, canManage }) {
           </h1>
         )}
         <p className="lead">
-          <span className={`badge s-${h.status}`}>{statusText[h.status]}</span>
+          {h.agent ? <>
+            <span className={`badge s-${h.proxmox_status}`}>Proxmox: {statusText[h.proxmox_status]}</span>{' '}
+            <span className={`badge s-${h.agent.status}`}>Агент Sentra: {statusText[h.agent.status]}</span>
+          </> : <span className={`badge s-${h.status}`}>{statusText[h.status]}</span>}
           {h.issues.length > 0 && <span> {h.issues.join(', ')}</span>}
           {!isService && h.last_seen > 0 && <Fresh at={h.last_seen * 1000} label={h.kind === 'ping' ? 'Последний ответ' : 'Данные получены'} stale={180} />}
         </p>
@@ -258,6 +262,7 @@ export default function HostPage({ id, canManage }) {
       )}
 
       {!isPBS && !isNode(h) && m.fs && Object.keys(m.fs).length > 0 && h.status !== 'stopped' && <DisksTable fs={m.fs} />}
+      {h.kind === 'agent' && inv.os === 'windows' && <WindowsDetails key={id} id={id} tick={tick} metrics={m} canManage={canManage} />}
 
       {h.kind === 'pve-qemu' && !m.disk_max_mount && h.status !== 'stopped' && <GuestBanner state={h.meta?.guest_agent} />}
       {h.kind === 'vmw-vm' && !m.disk_max_mount && h.status === 'ok' && <ToolsBanner state={h.meta?.tools} />}
@@ -266,8 +271,10 @@ export default function HostPage({ id, canManage }) {
       )}
 
       <div className="charts">
-        {charts.map(([metric, title]) => <Chart key={metric} hostId={id} metric={metric} range={range} refreshKey={tick} title={title} marks={marksFor(metric, history)} />)}
+        {charts.map(([metric, title]) => <Chart key={metric} hostId={id} metric={metric} range={range} refreshKey={tick} title={h.agent ? `${title} · Proxmox` : title} marks={marksFor(metric, history)} />)}
       </div>
+
+      {h.agent && <LinkedAgent key={h.agent.id} agent={h.agent} range={range} tick={tick} />}
 
       {canManage && (!pve || h.meta?.gone === 1) && (
         <div className="danger">
@@ -280,6 +287,32 @@ export default function HostPage({ id, canManage }) {
         <p className="muted small danger">Машины Proxmox появляются и исчезают вместе с кластером. Отключить весь Proxmox можно на странице <Link to="/add/proxmox">«Подключить Proxmox»</Link>.</p>
       ))}
     </>
+  )
+}
+
+function LinkedAgent({ agent, range, tick }) {
+  const [open, setOpen] = useState(false)
+  const inv = agent.inventory || {}
+  const metrics = agent.last_metrics || {}
+  return (
+    <details className="help" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Данные из гостевой ОС · агент Sentra</summary>
+      {open && <>
+        <dl className="facts">
+          {inv.os_name && <div><dt>Система</dt><dd>{inv.os_name}</dd></div>}
+          {inv.ips?.length > 0 && <div><dt>IP-адреса</dt><dd>{inv.ips.join(', ')}</dd></div>}
+          {agent.last_seen > 0 && <div><dt>Последние данные</dt><dd>{ago(agent.last_seen)}</dd></div>}
+        </dl>
+        <AvailabilityBar av={agent.availability} />
+        {metrics.fs && Object.keys(metrics.fs).length > 0 && <DisksTable fs={metrics.fs} />}
+        <div className="charts">
+          {[['cpu', 'Процессор'], ['mem', 'Память'], ['net', 'Сеть'], ['disk', 'Заполнение дисков']].map(([metric, title]) => (
+            <Chart key={metric} hostId={agent.id} metric={metric} range={range} refreshKey={tick} title={`${title} · агент Sentra`} />
+          ))}
+        </div>
+        <Link to={`/hosts/${agent.id}`}>Карточка агента и история проблем</Link>
+      </>}
+    </details>
   )
 }
 

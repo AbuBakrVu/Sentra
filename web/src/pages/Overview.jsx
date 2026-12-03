@@ -183,6 +183,7 @@ function Tile({ h }) {
         <span className={`badge s-${h.status}`}>{statusText[h.status]}</span>
       </div>
       <div className="tile-sub">{subtitle(h)}</div>
+      {h.agent && <p className="tile-note">Proxmox: {statusText[h.proxmox_status]} · Агент: {statusText[h.agent.status]}</p>}
       {h.kind === 'service' ? (
         <p className="tile-note">{h.status === 'ok' ? [m.service_http_status && `HTTP ${m.service_http_status}`, ms(m.service_rtt_ms)].filter(Boolean).join(' · ')
           : h.last_seen > 0 ? `Последняя проверка ${ago(h.last_seen)}` : 'Ожидается первая проверка'}</p>
@@ -687,7 +688,7 @@ export default function Overview({ canManage }) {
   }
 
   const now = sorted.filter((h) => h.problems.length > 0)
-  const past = sorted.filter((h) => hadProblems(h.availability))
+  const past = sorted.filter((h) => hadProblems(h.availability) || hadProblems(h.agent?.availability))
   const byFilter = filter === 'now' ? now : filter === 'past' ? past : sorted
   // выключенные машины в списке по умолчанию не показываем: на карте группы они видны серыми
   const visible = (h) => showStopped || h.status !== 'stopped' || filter !== 'all'

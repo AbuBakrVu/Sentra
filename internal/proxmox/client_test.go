@@ -74,6 +74,27 @@ func TestClient(t *testing.T) {
 	}
 }
 
+func TestVMSMBIOSUUIDReadsCurrentConfig(t *testing.T) {
+	const id = "dc821d04-5b13-45ad-8054-76f3783b8366"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api2/json/nodes/pve4/qemu/401/config" || r.URL.Query().Get("current") != "1" {
+			t.Errorf("unexpected config request: %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(`{"data":{"smbios1":"manufacturer=Vendor,uuid=` + id + `,base64=1"}}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	fp, err := FetchFingerprint(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := New(srv.URL, "", "", fp).VMSMBIOSUUID(ctx, "pve4", 401); err != nil || got != id {
+		t.Fatalf("VMSMBIOSUUID returned %q, %v", got, err)
+	}
+}
+
 func TestNormalizeURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"192.168.1.20":                  "https://192.168.1.20:8006",

@@ -232,6 +232,23 @@ func (c *Client) Resources(ctx context.Context) ([]Resource, error) {
 	return r, err
 }
 
+// VMSMBIOSUUID reads the UUID from the current QEMU configuration, ignoring pending changes.
+func (c *Client) VMSMBIOSUUID(ctx context.Context, node string, vmid int) (string, error) {
+	var config struct {
+		SMBIOS string `json:"smbios1"`
+	}
+	path := fmt.Sprintf("/nodes/%s/qemu/%d/config?current=1", url.PathEscape(node), vmid)
+	if err := c.get(ctx, path, &config); err != nil {
+		return "", err
+	}
+	for _, entry := range strings.Split(config.SMBIOS, ",") {
+		if id, ok := strings.CutPrefix(entry, "uuid="); ok {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
 func (c *Client) NodeStatus(ctx context.Context, node string) (*NodeStatus, error) {
 	var s NodeStatus
 	err := c.get(ctx, "/nodes/"+url.PathEscape(node)+"/status", &s)

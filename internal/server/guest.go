@@ -44,7 +44,7 @@ type guestState struct {
 }
 
 type guestJob struct {
-	hostID string // ключ: подключение и id ресурса, например «src1|qemu/105»
+	hostID string // идентификатор записи или ключ кэша опроса
 	node   string
 	vmid   int
 }

@@ -4,7 +4,9 @@ package agent
 
 import (
 	"bufio"
+	"context"
 	"net"
+	"net/http"
 	"os"
 	"runtime"
 	"strconv"
@@ -38,7 +40,7 @@ func NewCollector() *Collector {
 	return c
 }
 
-func (c *Collector) Collect() []proto.Sample {
+func (c *Collector) Collect(_ context.Context, _ []string) []proto.Sample {
 	var s []proto.Sample
 	add := func(name string, v float64, kv ...string) {
 		var l map[string]string
@@ -277,11 +279,14 @@ func (c *Collector) readNet() map[string]netCounters {
 }
 
 // Inventory собирает опись хоста.
-func Inventory(version string) proto.Inventory {
+func Inventory(_ context.Context, version string) proto.Inventory {
 	inv := proto.Inventory{OS: "linux", Arch: runtime.GOARCH, AgentVer: version, CPUCores: runtime.NumCPU()}
 	inv.Hostname, _ = os.Hostname()
 	if b, err := os.ReadFile("/etc/machine-id"); err == nil {
 		inv.MachineID = strings.TrimSpace(string(b))
+	}
+	if b, err := os.ReadFile("/sys/class/dmi/id/product_uuid"); err == nil {
+		inv.SMBIOSUUID = strings.TrimSpace(string(b))
 	}
 	if b, err := os.ReadFile("/etc/os-release"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
@@ -323,6 +328,16 @@ func Inventory(version string) proto.Inventory {
 	}
 	return inv
 }
+
+func (c *Collector) inventory(ctx context.Context, version string) proto.Inventory {
+	return Inventory(ctx, version)
+}
+
+type platformRun struct{}
+
+func newPlatformRun(_ string, _ *Config) platformRun { return platformRun{} }
+
+func (platformRun) poll(_ context.Context, _ *http.Client, _ *Config) {}
 
 func atof(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
 func round2(v float64) float64 {

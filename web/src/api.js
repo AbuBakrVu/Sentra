@@ -38,6 +38,7 @@ export const api = {
   hosts: () => call('GET', '/api/hosts'),
   host: (id) => call('GET', `/api/hosts/${id}`),
   savePortNames: (id, names) => call('PUT', `/api/hosts/${id}/port-names`, names),
+  windowsEvents: (id) => call('GET', `/api/hosts/${id}/windows-events`),
   rename: (id, name) => call('PATCH', `/api/hosts/${id}`, { name }),
   remove: (id) => call('DELETE', `/api/hosts/${id}`),
   chart: (id, m, range, iface) => call('GET', `/api/hosts/${id}/chart?m=${m}&range=${range}${iface ? `&iface=${encodeURIComponent(iface)}` : ''}`),
