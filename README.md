@@ -6,13 +6,26 @@
 
 ## Установка коробки
 
-Нужен Linux-сервер или VM (Ubuntu, Debian, CentOS/Alma): 2 vCPU, 2 ГБ RAM, 20 ГБ диска, доступ в интернет на время установки. Docker скрипт поставит сам.
+Нужен Linux-сервер или VM (Ubuntu, Debian, CentOS/Alma): 2 vCPU, 2 ГБ RAM, 20 ГБ диска, доступ в интернет на время установки. Docker скрипт поставит сам. Порт 443 должен быть свободен и открыт в файрволе для тех, кто открывает панель, и для серверов с агентом.
+
+**1. Зайдите на сервер** по SSH или в консоль под пользователем с правами sudo. В минимальном Debian может не быть `curl` и `sudo`. Тогда войдите как root (`su -`) и выполните `apt update && apt install -y curl sudo`.
+
+**2. Запустите установку.** Первый раз она занимает несколько минут:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AbuBakrVu/Sentra/main/install.sh | sudo bash
 ```
 
-Скрипт скачает код в `/opt/sentra`, определит IP сервера, соберёт и запустит коробку. В конце он покажет адрес панели и пароль администратора.
+Скрипт скачает код в `/opt/sentra`, определит IP сервера, соберёт и запустит коробку. В конце появится такой вывод:
+
+```
+Sentra работает
+  Панель:  https://192.168.1.10
+  Логин:   admin
+  Пароль:  (случайный пароль)
+```
+
+Если вместо этого ошибка, смотрите [«Если установка не прошла»](#если-установка-не-прошла). Установку можно запускать повторно.
 
 Если у сервера несколько адресов, укажите нужный явно:
 
@@ -22,7 +35,9 @@ curl -fsSL https://raw.githubusercontent.com/AbuBakrVu/Sentra/main/install.sh | 
 
 Остальные переменные передаются так же: `SENTRA_DIR` — каталог установки (по умолчанию `/opt/sentra`), `SENTRA_BRANCH` — ветка GitHub (по умолчанию `main`).
 
-Откройте адрес из вывода скрипта. Браузер предупредит о самоподписанном сертификате: это нормально для локальной сети, подтвердите исключение. Войдите как `admin` и смените пароль в разделе «Настройки».
+**3. Откройте адрес** из вывода скрипта. Браузер предупредит о самоподписанном сертификате: это нормально для локальной сети, подтвердите исключение. Войдите как `admin` и смените пароль в разделе «Настройки». После смены пароля панель попросит войти заново, уже с новым.
+
+**4. Подключите первый сервер:** «Добавить» › «Серверы» › «Linux-сервер», дальше по разделу [«Подключение сервера»](#подключение-сервера).
 
 ### Обновление
 
@@ -56,8 +71,10 @@ sudo sentra update
 
 ### Если установка не прошла
 
+После прерванной установки `sudo sentra info` может написать «Sentra работает» и «пароль уже сменён». Верьте `sudo sentra status`: там должны быть два контейнера, `sentra` и `victoriametrics`.
+
 - **«не удалось определить IP»** — запустите с `SENTRA_IP`, как показано выше.
-- **«нет плагина docker compose»** — установите пакет `docker-compose-plugin` и повторите команду.
+- **«нет плагина docker compose»** — Docker уже стоял, но без этого плагина. Для Docker из репозитория docker.com установите пакет `docker-compose-plugin`, для пакета `docker.io` из репозитория Ubuntu — `docker-compose-v2`. Затем повторите команду.
 - **Таймаут при скачивании образов** — сервер не достучался до Docker Hub. Проверьте доступ в интернет или настройте зеркало Docker Hub в `/etc/docker/daemon.json`, перезапустите Docker и повторите команду.
 - **«панель не ответила за 2 минуты»** — посмотрите `sudo sentra status` и `sudo sentra logs`.
 - **«port is already allocated» или «address already in use»** — порт 443 занят другой программой. Найдите её командой `sudo ss -ltnp 'sport = :443'`, освободите порт и повторите установку.
@@ -65,12 +82,15 @@ sudo sentra update
 <details>
 <summary>Установка вручную</summary>
 
+Нужны `git` и Docker с плагином compose. Команды `sentra` при таком способе не будет.
+
 ```bash
-git clone https://github.com/AbuBakrVu/Sentra.git /opt/sentra
+sudo git clone https://github.com/AbuBakrVu/Sentra.git /opt/sentra
 cd /opt/sentra
-cp .env.example .env && nano .env     # IP коробки в SENTRA_PUBLIC_URL и SENTRA_CERT_HOSTS
-docker compose up -d --build
-docker compose logs sentra | grep пароль
+sudo cp .env.example .env
+sudo nano .env     # IP коробки в SENTRA_PUBLIC_URL и SENTRA_CERT_HOSTS
+sudo docker compose up -d --build
+sudo docker compose logs sentra | grep пароль
 ```
 </details>
 
@@ -105,7 +125,7 @@ journalctl -u sentra-agent -n 50
 sentra-agent collect          # разово показать, что собирает агент
 ```
 
-Удалить агент: `systemctl disable --now sentra-agent && rm /usr/local/bin/sentra-agent /etc/systemd/system/sentra-agent.service && rm -r /etc/sentra`.
+Удалить агент: `sudo systemctl disable --now sentra-agent && sudo rm /usr/local/bin/sentra-agent /etc/systemd/system/sentra-agent.service && sudo rm -r /etc/sentra`.
 
 ### Windows x64
 
@@ -312,7 +332,7 @@ Sentra не просто показывает текущие цифры, а ве
 
 ```bash
 cd /opt/sentra
-docker compose exec -d sentra sentra-pvemock -listen 127.0.0.1:8006 -nodes 4 -vms 120
+sudo docker compose exec -d sentra sentra-pvemock -listen 127.0.0.1:8006 -nodes 4 -vms 120
 ```
 
 Затем в панели: «Добавить» › «Виртуализация» › «Proxmox VE», адрес `127.0.0.1:8006`, ID токена `test@pve!mock`, секрет любой, длиннее 8 символов.
@@ -322,7 +342,7 @@ docker compose exec -d sentra sentra-pvemock -listen 127.0.0.1:8006 -nodes 4 -vm
 Сценарии сбоев запускаются запросами к заглушке:
 
 ```bash
-M='docker compose exec sentra wget -qO- --no-check-certificate'
+M='sudo docker compose exec sentra wget -qO- --no-check-certificate'
 $M 'https://127.0.0.1:8006/mock'                      # что сейчас происходит
 $M 'https://127.0.0.1:8006/mock?vm=105&cpu=98'        # машина 105 грузит CPU на 98%
 $M 'https://127.0.0.1:8006/mock?vm=105&mem=93'        # память занята на 93%
@@ -349,7 +369,22 @@ sudo cp .env "$HOME/sentra.env"
 sudo docker compose start
 ```
 
-Архивы появятся в домашнем каталоге. В них пароли и ключи доступа к вашим системам: храните их в закрытом месте. Имена томов начинаются с имени каталога установки; если ставили не в `/opt/sentra`, проверьте их командой `docker volume ls`.
+Архивы появятся в домашнем каталоге. В них пароли и ключи доступа к вашим системам: храните их в закрытом месте. Имена томов начинаются с имени каталога установки; если ставили не в `/opt/sentra`, проверьте их командой `sudo docker volume ls`.
+
+### Восстановление
+
+Установите Sentra обычной командой, положите три файла копии в домашний каталог и выполните. Текущие данные коробки будут заменены данными из копии:
+
+```bash
+cd /opt/sentra
+sudo docker compose stop
+sudo docker run --rm -v sentra_sentra-data:/d -v "$HOME":/b alpine sh -c 'rm -rf /d/* && tar xzf /b/sentra-data.tgz -C /d'
+sudo docker run --rm -v sentra_vm-data:/d -v "$HOME":/b alpine sh -c 'rm -rf /d/* && tar xzf /b/sentra-vm.tgz -C /d'
+sudo cp "$HOME/sentra.env" .env
+sudo docker compose up -d
+```
+
+Войдите со старым паролем. Если адрес коробки прежний, агенты продолжат работу сами. Если новый, выполните шаги из раздела [«Смена адреса коробки»](#смена-адреса-коробки).
 
 ## Разработка
 
