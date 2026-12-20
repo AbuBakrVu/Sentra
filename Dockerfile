@@ -7,8 +7,9 @@ COPY web/ ./
 RUN npm run build
 
 # --- агенты и сервер ---
-FROM golang:1.24-alpine AS go
-RUN apk add --no-cache gcc musl-dev
+# Debian-образ: gcc для SQLite уже внутри. Пакеты через apk не ставим намеренно:
+# dl-cdn.alpinelinux.org в некоторых сетях закрыт, и установка на нём падала.
+FROM golang:1.24-bookworm AS go
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY vendor/ vendor/
@@ -25,17 +26,18 @@ RUN set -e; for a in amd64 arm64; do \
 RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor -trimpath \
       -ldflags "-s -w -X main.version=$VERSION" -o /out/agents/sentra-agent-windows-amd64.exe ./cmd/sentra-agent \
     && cp cmd/sentra-agent/Install-SentraAgent.ps1 /out/agents/
-# сервер с SQLite (cgo), статически
+# сервер с SQLite (cgo), статически; часовые пояса встроены в бинарник (timetzdata)
 RUN CGO_ENABLED=1 go build -mod=vendor -trimpath \
-      -ldflags "-s -w -X main.version=$VERSION -extldflags '-static'" -tags 'sqlite_omit_load_extension' \
+      -ldflags "-s -w -X main.version=$VERSION -extldflags '-static'" -tags 'sqlite_omit_load_extension netgo osusergo timetzdata' \
       -o /out/sentra-server ./cmd/sentra-server
 # поддельный Proxmox для проверки на большом парке (см. README)
 RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags "-s -w" -o /out/sentra-pvemock ./cmd/sentra-pvemock
 
 # --- итоговый образ ---
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 sentra \
+RUN adduser -D -H -u 10001 sentra \
     && mkdir -p /var/lib/sentra && chown sentra /var/lib/sentra
+COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=go /out/sentra-server /usr/local/bin/sentra-server
 COPY --from=go /out/sentra-pvemock /usr/local/bin/sentra-pvemock
 COPY --from=go /out/agents /opt/sentra/agents
