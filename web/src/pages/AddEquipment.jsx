@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
+import { navigate } from '../App.jsx'
 import Icon from '../Icons.jsx'
 import { equipmentSetup } from './EquipmentSetup.jsx'
 import './AddEquipment.css'
@@ -50,6 +51,12 @@ const categories = [
   },
 ]
 
+// Адреса вида /add/proxmox открывают каталог сразу с нужным окном.
+const findByPath = (path) => {
+  const category = categories.find(({ items }) => items.some((item) => item.href === path))
+  return category && { category: category.id, item: category.items.find((item) => item.href === path) }
+}
+
 const quickSearch = ['Ideco', 'MikroTik', 'ESXi', 'Proxmox', 'Ubuntu', 'Synology']
 
 function useConnectionCounts(refresh) {
@@ -94,18 +101,32 @@ function ConnectionWindow({ item, close }) {
         </button>
       </header>
       <div className="equipment-dialog-content">
-        {equipmentSetup(item.href, true)}
+        {equipmentSetup(item.href)}
       </div>
     </dialog>
   )
 }
 
-export default function AddEquipment() {
+export default function AddEquipment({ path }) {
   const [selected, setSelected] = useState('network')
   const [query, setQuery] = useState('')
   const [connecting, setConnecting] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const counts = useConnectionCounts(refresh)
+
+  useEffect(() => {
+    const target = findByPath(path)
+    setConnecting(target?.item || null)
+    if (target) setSelected(target.category)
+  }, [path])
+
+  const closeWindow = () => {
+    setConnecting(null)
+    setRefresh((value) => value + 1)
+    // без новой записи в истории: «Назад» вернёт туда, откуда открыли окно
+    if (path !== '/add') navigate('/add', { replace: true })
+  }
+
   const category = categories.find((item) => item.id === selected)
   const terms = query.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean)
   const searching = terms.length > 0
@@ -159,7 +180,7 @@ export default function AddEquipment() {
           )}
         </section>
       </div>
-      {connecting && <ConnectionWindow item={connecting} close={() => { setConnecting(null); setRefresh((value) => value + 1) }} />}
+      {connecting && <ConnectionWindow key={connecting.href} item={connecting} close={closeWindow} />}
     </div>
   )
 }

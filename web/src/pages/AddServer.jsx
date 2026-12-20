@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { Link } from '../App.jsx'
 import { useHosts } from './Overview.jsx'
-import { AddTabs } from './AddProxmox.jsx'
 
-export default function AddServer({ inDialog = false }) {
+export default function AddServer() {
   const [enroll, setEnroll] = useState(null)
   const [error, setError] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -48,9 +47,7 @@ export default function AddServer({ inDialog = false }) {
 
   return (
     <div className="narrow">
-      {!inDialog && <h1 className="headline">Подключить сервер</h1>}
       <p className="lead">Агент отправляет данные на Sentra по HTTPS.</p>
-      {!inDialog && <AddTabs current="server" />}
 
       <div className="tabs" aria-label="Операционная система сервера">
         <button className={`btn ${windows ? '' : 'primary'}`} type="button" aria-pressed={!windows} onClick={() => { setPlatform('linux'); setCopied(false) }}>Linux</button>{' '}

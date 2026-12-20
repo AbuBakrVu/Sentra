@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { Link } from '../App.jsx'
 import { ago } from '../format.js'
-import { AddTabs, CopyBlock } from './AddProxmox.jsx'
+import { CopyBlock } from './AddProxmox.jsx'
 
 const initial = { url: '', name: '', datastore: '', namespace: '', token_id: '', secret: '', fingerprint: '', warn_hours: '36' }
 
@@ -71,7 +71,7 @@ function TokenInstructions({ datastore }) {
   )
 }
 
-export default function AddPBS({ inDialog = false }) {
+export default function AddPBS() {
   const [form, setForm] = useState(initial)
   const [sources, setSources] = useState([])
   const [busy, setBusy] = useState(false)
@@ -83,7 +83,6 @@ export default function AddPBS({ inDialog = false }) {
   const set = (field) => (event) => setForm((value) => ({ ...value, [field]: event.target.value }))
 
   useEffect(() => {
-    if (inDialog) return
     let active = true
     const load = () => api.pbsList()
       .then((list) => { if (active) { setSources(list); setListError('') } })
@@ -91,7 +90,7 @@ export default function AddPBS({ inDialog = false }) {
     load()
     const timer = setInterval(load, 15000)
     return () => { active = false; clearInterval(timer) }
-  }, [inDialog])
+  }, [])
 
   async function submit(event) {
     event.preventDefault()
@@ -125,13 +124,6 @@ export default function AddPBS({ inDialog = false }) {
 
   return (
     <div className="narrow">
-      {!inDialog && (
-        <>
-          <h1 className="headline">Подключить Proxmox Backup Server</h1>
-          <p className="lead">Sentra проверяет свободное место и возраст последней завершённой копии каждой группы.</p>
-          <AddTabs current="pbs" />
-        </>
-      )}
       <ol className="steps equipment-setup-columns">
         <li>
           <TokenInstructions datastore={form.datastore} />
@@ -144,20 +136,18 @@ export default function AddPBS({ inDialog = false }) {
             <label>Пространство имён <input value={form.namespace} onChange={set('namespace')} placeholder="Пустое поле — корневое пространство" autoComplete="off" /></label>
             <label>ID токена <input value={form.token_id} onChange={set('token_id')} placeholder="sentra@pbs!monitor" required autoComplete="off" /></label>
             <label>Секрет токена <input type="password" value={form.secret} onChange={set('secret')} required autoComplete="new-password" /></label>
-            {inDialog ? (
-              <details className="help" ref={certificateDetails} onInvalid={(event) => { event.currentTarget.open = true }}>
-                <summary>Дополнительные параметры и сертификат</summary>
-                <div className="equipment-optional-fields">{optionalFields}</div>
-              </details>
-            ) : optionalFields}
+            <details className="help" ref={certificateDetails} onInvalid={(event) => { event.currentTarget.open = true }}>
+              <summary>Дополнительные параметры и сертификат</summary>
+              <div className="equipment-optional-fields">{optionalFields}</div>
+            </details>
             {error && <p className="banner critical" role="alert">{error}</p>}
-            {inDialog && done && <p className="banner ok" role="status">Хранилище подключено. <Link to={`/hosts/${done.id}`}>Открыть {done.name}</Link></p>}
+            {done && <p className="banner ok" role="status">Хранилище подключено. <Link to={`/hosts/${done.id}`}>Открыть {done.name}</Link></p>}
             <div><button className="btn primary" disabled={busy}>{busy ? 'Проверяем подключение…' : 'Подключить'}</button></div>
           </form>
         </li>
       </ol>
 
-      {!inDialog && (sources.length > 0 || listError) && <section className="sources" aria-labelledby="pbs-src">
+      {(sources.length > 0 || listError) && <section className="sources" aria-labelledby="pbs-src">
         <h2 id="pbs-src">Подключённые хранилища</h2>
         {listError && <p className="banner critical" role="alert">{listError}</p>}
         <ul className="src-list">

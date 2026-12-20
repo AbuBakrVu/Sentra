@@ -3,22 +3,6 @@ import { api } from '../api.js'
 import { Link } from '../App.jsx'
 import { ago, plural } from '../format.js'
 
-export function AddTabs({ current }) {
-  const tab = (to, label, key) => (
-    <Link to={to} className={current === key ? 'tab active' : 'tab'} aria-current={current === key ? 'page' : undefined}>{label}</Link>
-  )
-  return (
-    <nav className="tabs" aria-label="Что подключить">
-      {tab('/add', 'Каталог', 'catalog')}
-      {tab('/add/linux', 'Сервер с агентом', 'server')}
-      {tab('/add/proxmox', 'Proxmox', 'pve')}
-      {tab('/add/pbs', 'Proxmox Backup', 'pbs')}
-      {tab('/add/vmware', 'VMware', 'vmw')}
-      {tab('/add/snmp', 'SNMP', 'snmp')}
-    </nav>
-  )
-}
-
 const cmds = [
   {
     cmd: 'pveum user add sentra@pve --comment "Sentra monitoring"',
@@ -191,7 +175,7 @@ function Sources({ reloadKey }) {
   )
 }
 
-export default function AddProxmox({ inDialog = false }) {
+export default function AddProxmox() {
   const [f, setF] = useState({ name: '', url: '', token_id: 'sentra@pve!monitor', secret: '', fingerprint: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -211,14 +195,6 @@ export default function AddProxmox({ inDialog = false }) {
 
   return (
     <div className="narrow">
-      {!inDialog && (
-        <>
-          <h1 className="headline">Подключить Proxmox</h1>
-          <p className="lead">Sentra читает данные через API Proxmox, на узлы и в машины ничего ставить не нужно. Появятся все узлы кластера, виртуальные машины и контейнеры, новые машины добавятся сами.</p>
-          <AddTabs current="pve" />
-        </>
-      )}
-
       <ol className="steps equipment-setup-columns">
         <li>
           <h2>Создайте в Proxmox доступ только для чтения</h2>
@@ -283,7 +259,7 @@ export default function AddProxmox({ inDialog = false }) {
         </li>
       </ol>
 
-      {!inDialog && <Sources reloadKey={done?.id} />}
+      <Sources reloadKey={done?.id} />
 
       <details className="help">
         <summary>Если что-то пошло не так</summary>

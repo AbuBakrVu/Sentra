@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, navigate } from '../App.jsx'
+import { navigate } from '../App.jsx'
 import { api } from '../api.js'
 
-export default function AddIP({ inDialog }) {
+export default function AddIP() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -22,7 +22,6 @@ export default function AddIP({ inDialog }) {
   }
 
   return <div className="narrow">
-    {!inDialog && <><Link className="back" to="/">Все устройства</Link><h1 className="headline">Добавить по IP-адресу</h1></>}
     <p className="lead">Sentra проверяет доступность устройства по ping каждые 30 секунд.</p>
     <form className="form wide-form" onSubmit={submit}>
       <label>IPv4-адрес<input name="addr" required placeholder="192.168.1.10" autoComplete="off" spellCheck={false} /></label>

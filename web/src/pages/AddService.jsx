@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, navigate } from '../App.jsx'
+import { navigate } from '../App.jsx'
 import { api } from '../api.js'
 
-export default function AddService({ inDialog }) {
+export default function AddService() {
   const [protocol, setProtocol] = useState('http')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,7 +29,6 @@ export default function AddService({ inDialog }) {
   }
 
   return <div className="narrow">
-    {!inDialog && <><Link className="back" to="/">Все устройства</Link><h1 className="headline">Добавить службу</h1></>}
     <form className="form wide-form" onSubmit={submit}>
       <label>Название службы<input name="name" required maxLength={100} placeholder="Портал, база данных…" /></label>
       <label>Тип проверки

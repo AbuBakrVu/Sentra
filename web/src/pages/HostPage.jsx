@@ -282,9 +282,9 @@ export default function HostPage({ id, canManage }) {
         </div>
       )}
       {canManage && pve && h.meta?.gone !== 1 && (isVMW(h) ? (
-        <p className="muted small danger">Хосты и машины VMware появляются и исчезают вместе с vCenter. Отключить всё подключение можно на странице <Link to="/add/vmware">«Подключить VMware»</Link>.</p>
+        <p className="muted small danger">Хосты и машины VMware появляются и исчезают вместе с vCenter. Отключить всё подключение можно в окне <Link to="/add/vmware">«Подключить VMware»</Link>.</p>
       ) : (
-        <p className="muted small danger">Машины Proxmox появляются и исчезают вместе с кластером. Отключить весь Proxmox можно на странице <Link to="/add/proxmox">«Подключить Proxmox»</Link>.</p>
+        <p className="muted small danger">Машины Proxmox появляются и исчезают вместе с кластером. Отключить весь Proxmox можно в окне <Link to="/add/proxmox">«Подключить Proxmox»</Link>.</p>
       ))}
     </>
   )
