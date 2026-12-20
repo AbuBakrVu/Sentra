@@ -39,10 +39,25 @@ install_pkg() {
   fi
 }
 
+# Работает ли панель: контейнер запущен и отвечает. После перезапуска ждём до 10 секунд.
+panel_up() {
+  local i
+  for i in 1 2 3 4 5; do
+    [ -n "$(docker compose ps -q --status running sentra </dev/null 2>/dev/null)" ] || return 1
+    curl -fsk --noproxy '*' --max-time 2 https://127.0.0.1/api/health >/dev/null 2>&1 && return 0
+    [ "$i" = 5 ] || sleep 2
+  done
+  return 1
+}
+
 # Адрес, логин и пароль. Пароль первого входа сервер хранит в файле,
 # пока администратор не сменит его в панели.
 show_info() {
   cd "$DIR" 2>/dev/null || fail "Sentra не установлена в $DIR"
+  panel_up || fail "Sentra не запущена или панель не отвечает.
+  Состояние:            sudo sentra status
+  Журнал:               sudo sentra logs
+  Запустить заново:     повторите команду установки"
   local url pass
   url="$(grep '^SENTRA_PUBLIC_URL=' .env 2>/dev/null | cut -d= -f2-)"
   pass="$(docker compose exec -T sentra cat /var/lib/sentra/initial-admin-password.txt </dev/null 2>/dev/null | tr -d '\r\n' || true)"
@@ -68,7 +83,7 @@ install_cli() {
 set -e
 DIR="$DIR"
 case "\${1:-}" in
-  info)    exec bash "\$DIR/install.sh" --info ;;
+  info)    SENTRA_DIR="\$DIR" exec bash "\$DIR/install.sh" --info ;;
   update)  curl -fsSL "$RAW" | SENTRA_BRANCH="$BRANCH" SENTRA_DIR="$DIR" bash ;;
   status)  cd "\$DIR" && exec docker compose ps ;;
   logs)    cd "\$DIR" && exec docker compose logs --tail 100 -f sentra ;;

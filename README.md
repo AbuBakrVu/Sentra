@@ -71,7 +71,7 @@ sudo sentra update
 
 ### Если установка не прошла
 
-После прерванной установки `sudo sentra info` может написать «Sentra работает» и «пароль уже сменён». Верьте `sudo sentra status`: там должны быть два контейнера, `sentra` и `victoriametrics`.
+Проверьте `sudo sentra status`: должны работать два контейнера, `sentra` и `victoriametrics`. Если панель не отвечает, `sudo sentra info` так и напишет.
 
 - **«не удалось определить IP»** — запустите с `SENTRA_IP`, как показано выше.
 - **«нет плагина docker compose»** — Docker уже стоял, но без этого плагина. Для Docker из репозитория docker.com установите пакет `docker-compose-plugin`, для пакета `docker.io` из репозитория Ubuntu — `docker-compose-v2`. Затем повторите команду.
