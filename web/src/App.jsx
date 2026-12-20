@@ -4,7 +4,6 @@ import { api } from './api.js'
 import Overview from './pages/Overview.jsx'
 import HostPage from './pages/HostPage.jsx'
 import AddEquipment from './pages/AddEquipment.jsx'
-import { equipmentSetup } from './pages/EquipmentSetup.jsx'
 import Settings from './pages/Settings.jsx'
 import Users from './pages/Users.jsx'
 import Login from './pages/Login.jsx'
@@ -14,8 +13,8 @@ import Wall from './pages/Wall.jsx'
 import Brief from './pages/Brief.jsx'
 
 // Минимальный роутер на History API: экранов немного.
-export function navigate(to) {
-  window.history.pushState({}, '', to)
+export function navigate(to, { replace = false } = {}) {
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', to)
   window.dispatchEvent(new Event('sentra:nav'))
   window.scrollTo(0, 0)
 }
@@ -66,17 +65,18 @@ export default function App() {
   let page
   const host = path.match(/^\/hosts\/([a-z0-9_-]+)$/)
   const canManage = user.role === 'admin'
-  const catalog = canManage && path === '/add'
-  if (!canManage && (path === '/users' || path === '/add' || path.startsWith('/add/'))) {
+  const adding = path === '/add' || path.startsWith('/add/')
+  const catalog = canManage && adding
+  if (!canManage && (path === '/users' || adding)) {
     page = <p className="banner critical" role="alert">Этот раздел доступен администратору.</p>
   } else if (path === '/internet' || host?.[1] === 'internet') page = <Internet canManage={canManage} />
   else if (host) page = <HostPage key={host[1]} id={host[1]} canManage={canManage} />
-  else if (catalog) page = <AddEquipment />
+  else if (catalog) page = <AddEquipment path={path} />
   else if (path === '/settings') page = <Settings />
   else if (path === '/users') page = <Users />
   else if (path === '/problems') page = <Problems canManage={canManage} />
   else if (path === '/brief') page = <Brief />
-  else page = equipmentSetup(path) || <Overview canManage={canManage} />
+  else page = <Overview canManage={canManage} />
 
   return (
     <div className="shell">

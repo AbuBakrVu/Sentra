@@ -186,6 +186,7 @@ html:has(.equipment-dialog[open]) { overflow: hidden; }
 .equipment-dialog-content .lead { margin-bottom: 20px; }
 .equipment-dialog-content .form { gap: 10px; }
 .equipment-dialog-content .form :is(input, select, fieldset) { min-width: 0; }
+.equipment-dialog-content .sources { margin-top: 24px; }
 .equipment-dialog-content .help { margin-top: 14px; }
 .equipment-dialog-content .form > .help { margin-top: 0; }
 .equipment-dialog-content .steps .help { background: var(--surface); }

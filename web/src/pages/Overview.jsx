@@ -675,11 +675,9 @@ export default function Overview({ canManage }) {
       <div className="empty">
         <h1 className="headline">{canManage ? 'Пока нечего охранять' : 'Устройств пока нет'}</h1>
         {canManage && <>
-          <p className="lead">Подключите первый сервер: панель выдаст одну команду, её нужно выполнить на сервере. Через минуту здесь появятся его графики. Или подключите Proxmox либо VMware: все узлы, хосты и виртуальные машины появятся сами.</p>
+          <p className="lead">Добавьте первое оборудование: сервер, виртуализацию, сетевое устройство или службу. Через минуту оно появится здесь.</p>
           <div className="row-btns">
-            <Link to="/add/linux" className="btn primary">Добавить сервер</Link>
-            <Link to="/add/proxmox" className="btn">Подключить Proxmox</Link>
-            <Link to="/add/vmware" className="btn">Подключить VMware</Link>
+            <Link to="/add" className="btn primary">Добавить</Link>
           </div>
         </>}
         {inet && <div className="empty-inet"><InetStrip h={inet} /></div>}
