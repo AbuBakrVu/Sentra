@@ -75,6 +75,7 @@ sudo sentra update
 
 - **«не удалось определить IP»** — запустите с `SENTRA_IP`, как показано выше.
 - **«нет плагина docker compose»** — Docker уже стоял, но без этого плагина. Для Docker из репозитория docker.com установите пакет `docker-compose-plugin`, для пакета `docker.io` из репозитория Ubuntu — `docker-compose-v2`. Затем повторите команду.
+- **«Permission denied», «Forbidden» или ошибка сертификата при скачивании** — файрвол, прокси или сам сайт не пускает сервер. На время установки нужны `github.com`, `raw.githubusercontent.com`, Docker Hub (`*.docker.io`, `*.docker.com`) и `registry.npmjs.org`. Разрешите их для сервера и отключите для него проверку HTTPS-трафика, затем повторите команду.
 - **Таймаут при скачивании образов** — сервер не достучался до Docker Hub. Проверьте доступ в интернет или настройте зеркало Docker Hub в `/etc/docker/daemon.json`, перезапустите Docker и повторите команду.
 - **«панель не ответила за 2 минуты»** — посмотрите `sudo sentra status` и `sudo sentra logs`.
 - **«port is already allocated» или «address already in use»** — порт 443 занят другой программой. Найдите её командой `sudo ss -ltnp 'sport = :443'`, освободите порт и повторите установку.
