@@ -12,7 +12,7 @@ const looks = {
   light: { palette: ['#2E7A50', '#3F6FB8', '#C2772A', '#8A5BB8', '#1E9AA0', '#B8476A', '#6A6D67', '#7C8B2E'],
     axis: '#6A6D67', grid: '#E6E6E1', fill: '14', tint: { warning: '168, 111, 0', critical: '194, 57, 47' } },
   dark: { palette: ['#3FA06D', '#5F8BDD', '#C97B2E', '#A273D8', '#2BB0B3', '#C94F7C', '#8D9690', '#97A63F'],
-    axis: '#9FA9A2', grid: '#2F3732', fill: '26', tint: { warning: '227, 177, 85', critical: '240, 133, 123' } },
+    axis: '#ABAFB8', grid: '#33363D', fill: '26', tint: { warning: '245, 184, 61', critical: '255, 107, 110' } },
 }
 
 function fmt(unit, v) {

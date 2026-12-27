@@ -105,7 +105,7 @@
   font: inherit;
 }
 .equipment-categories button:hover { background: var(--surface); border-color: var(--line); }
-.equipment-categories button[aria-pressed="true"] { background: var(--night); color: #fff; border-color: var(--night); }
+.equipment-categories button[aria-pressed="true"] { background: var(--night); color: var(--on-night); border-color: var(--night); }
 .equipment-categories strong, .equipment-categories small { display: block; }
 .equipment-categories strong { font-weight: 600; }
 .equipment-categories small { margin-top: 2px; font-size: 13px; color: var(--ink-2); }
