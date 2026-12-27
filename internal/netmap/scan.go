@@ -52,6 +52,7 @@ type Device struct {
 	Ports    []int
 	HasSNMP  bool
 	Topology *snmp.Topology
+	kind     string // тип, если он уже известен по карте
 }
 
 type Config struct {
@@ -240,33 +241,7 @@ func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error)
 	each(ctx, list, 48, func(d *Device) { identify(ctx, d, dns) }, step("names", len(list)))
 
 	each(ctx, list, 24, func(d *Device) {
-		type try struct {
-			addr string
-			auth snmp.Auth
-		}
-		var tries []try
-		if k, ok := known[d.IP]; ok {
-			tries = append(tries, try{k.SNMPAddr, *k.SNMP})
-		}
-		auths := cfg.Auths
-		if a, err := netip.ParseAddr(d.IP); err != nil || !Internal(a) {
-			auths = nil // общий доступ SNMP наружу не отправляем
-		}
-		for _, a := range auths {
-			tries = append(tries, try{net.JoinHostPort(d.IP, "161"), a})
-		}
-		for _, t := range tries {
-			if _, err := snmp.Identify(ctx, t.addr, t.auth); err != nil {
-				continue
-			}
-			c, cancel := context.WithTimeout(ctx, 90*time.Second)
-			top, err := snmp.ReadTopology(c, t.addr, t.auth)
-			cancel()
-			if err == nil {
-				d.HasSNMP, d.Topology, d.Alive = true, top, true
-				return
-			}
-		}
+		readTopology(ctx, d, known[d.IP], cfg.Auths)
 	}, step("snmp", len(list)))
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -304,6 +279,37 @@ func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error)
 		}
 	}
 	return out, nil
+}
+
+// readTopology спрашивает устройство по SNMP: сначала его собственным доступом,
+// потом общими.
+func readTopology(ctx context.Context, d *Device, k Known, auths []snmp.Auth) {
+	type try struct {
+		addr string
+		auth snmp.Auth
+	}
+	var tries []try
+	if k.SNMP != nil {
+		tries = append(tries, try{k.SNMPAddr, *k.SNMP})
+	}
+	if a, err := netip.ParseAddr(d.IP); err != nil || !Internal(a) {
+		auths = nil // общий доступ SNMP наружу не отправляем
+	}
+	for _, a := range auths {
+		tries = append(tries, try{net.JoinHostPort(d.IP, "161"), a})
+	}
+	for _, t := range tries {
+		if _, err := snmp.Identify(ctx, t.addr, t.auth); err != nil {
+			continue
+		}
+		c, cancel := context.WithTimeout(ctx, 90*time.Second)
+		top, err := snmp.ReadTopology(c, t.addr, t.auth)
+		cancel()
+		if err == nil {
+			d.HasSNMP, d.Topology, d.Alive = true, top, true
+			return
+		}
+	}
 }
 
 // intercepted находит порты, за которые отвечает не устройство, а прозрачный

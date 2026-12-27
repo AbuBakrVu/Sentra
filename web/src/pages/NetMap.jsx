@@ -165,7 +165,7 @@ export default function NetMap({ canManage }) {
           setOnly('')
           if (to && to !== r.id) await saveEdits({ [r.id]: { parent: to, port: port || undefined } })
           setSel(r.id)
-          setNotice({ text: `${r.name ? `${r.name} (${r.id})` : r.id} ${r.existed ? 'уже было на карте, сведения обновлены' : 'добавлено на карту'}.${r.alive ? '' : ' На проверки оно пока не отвечает.'}` })
+          setNotice({ text: `${r.name ? `${r.name} (${r.id})` : r.id} ${r.existed ? 'уже было на карте, сведения обновлены' : 'добавлено на карту'}.${r.place && !to ? ` Подключено к ${r.place.name}${r.place.port ? `, порт ${r.place.port}` : ''}.` : ''}${r.alive ? '' : ' На проверки оно пока не отвечает.'}` })
         }} />}
       {notice && <p className="banner info nm-notice" role="status">{notice.text}
         {notice.undo && <> <button type="button" className="link-btn" onClick={notice.undo}>Отменить</button></>}
@@ -352,7 +352,7 @@ function AddDevice({ nodes, added, close }) {
         <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Проверяем…' : 'Добавить'}</button>
         {close && <button className="btn" type="button" onClick={close}>Отмена</button>}
       </div>
-      <p className="muted small">Sentra проверит адрес, узнает имя и открытые порты. Устройство останется на карте, даже если не отвечает или не входит в сканируемые сети.</p>
+      <p className="muted small">Sentra проверит адрес, узнает имя, открытые порты и спросит у коммутаторов, где он подключён. Устройство останется на карте, даже если не отвечает или не входит в сканируемые сети.</p>
       {error && <p className="banner critical" role="alert">{error}</p>}
     </form>
   )

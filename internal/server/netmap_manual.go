@@ -64,13 +64,19 @@ func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *Us
 		return
 	}
 	cfg.Extra = []string{ip}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
 	devices, err := s.netmap.scan(ctx, cfg, func(string, int, int) {})
 	if err != nil {
 		httpErr(w, 504, "Проверка адреса не завершилась, попробуйте ещё раз")
 		return
 	}
+
+	// за каким портом стоит адрес, спрашиваем у коммутаторов сейчас, а не у
+	// прошлого сканирования: проверка только что заставила устройство отозваться
+	rctx, stop := context.WithTimeout(r.Context(), 20*time.Second)
+	switches := s.netmap.read(rctx, cfg, s.netmapData())
+	stop()
 
 	s.netmap.edits.Lock()
 	defer s.netmap.edits.Unlock()
@@ -88,7 +94,7 @@ func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *Us
 		httpErr(w, 404, "Устройства уже нет на карте, обновите страницу")
 		return
 	}
-	n := m.Insert(ip, netmap.Build(nil, devices, cfg.Known))
+	n, placed := m.Insert(ip, m.Around(ip, devices, switches, cfg.Known))
 	if in.Add {
 		list := s.netmapManual()
 		if !slices.Contains(list, ip) {
@@ -112,5 +118,13 @@ func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *Us
 		httpErr(w, 500, "Не удалось сохранить карту")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": n.ID, "name": n.Name, "existed": onMap, "alive": len(devices) > 0})
+	out := map[string]any{"id": n.ID, "name": n.Name, "existed": onMap, "alive": len(devices) > 0}
+	if to, port := m.Place(n); placed && to != nil {
+		name := to.Name
+		if name == "" {
+			name = to.IP
+		}
+		out["place"] = map[string]string{"name": name, "port": port}
+	}
+	writeJSON(w, 200, out)
 }

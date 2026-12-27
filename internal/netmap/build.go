@@ -158,6 +158,9 @@ func (b *builder) addDevices(devices []*Device) {
 			}
 		}
 		n.Type = classify(n, b.top[n.ID])
+		if d.kind != "" {
+			n.Type = d.kind
+		}
 		b.add(n)
 		b.byIP[d.IP] = n.ID
 		b.mac(d.MAC, n.ID)
@@ -475,6 +478,8 @@ func (b *builder) switches() {
 	}
 }
 
+func hubID(sw, port string) string { return "hub:" + sw + ":" + port }
+
 func pair(a, c string) [2]string {
 	if a > c {
 		a, c = c, a
@@ -516,7 +521,7 @@ func (b *builder) placeGroup(sw, port string, ids, neighbours []string) {
 			b.link(neighbours[0], id, "behind", "fdb", "", "")
 		}
 	default:
-		hub := b.add(&Node{ID: "hub:" + sw + ":" + port, Type: "hub", Name: "Коммутатор без управления", State: "virtual",
+		hub := b.add(&Node{ID: hubID(sw, port), Type: "hub", Name: "Коммутатор без управления", State: "virtual",
 			Descr: fmt.Sprintf("На порту %s видно несколько устройств. Обычно это значит, что там стоит простой коммутатор или точка доступа без SNMP.", port)})
 		b.link(sw, hub.ID, "direct", "fdb", port, "")
 		for _, id := range rest {

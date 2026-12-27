@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -132,7 +133,7 @@ func TestManual(t *testing.T) {
 	one := func(d ...*Device) *Map { return Build(nil, d, nil) }
 
 	// новое устройство из проверенной сети встаёт к своей сети
-	n := m.Insert("10.0.0.77", one(&Device{IP: "10.0.0.77", Alive: true, Name: "cam", NameFrom: "web", Ports: []int{554}}))
+	n, _ := m.Insert("10.0.0.77", one(&Device{IP: "10.0.0.77", Alive: true, Name: "cam", NameFrom: "web", Ports: []int{554}}))
 	if n.Type != "camera" || n.State != "up" || find(t, m, "10.0.0.77", "net:10.0.0.0/24").Kind != "guess" {
 		t.Errorf("%+v", n)
 	}
@@ -144,16 +145,16 @@ func TestManual(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	// молчащий адрес тоже остаётся
-	if n := m.Insert("10.0.0.200", one()); n.State != "gone" {
+	if n, _ := m.Insert("10.0.0.200", one()); n.State != "gone" {
 		t.Errorf("%+v", n)
 	}
 	// повторная проверка обновляет сведения, но не связи
 	links := len(m.Links)
-	if n := m.Insert("10.0.0.11", one(&Device{IP: "10.0.0.11", Alive: true, Name: "buh-1", NameFrom: "rdp"})); n.Name != "buh-1" || len(m.Links) != links {
+	if n, _ := m.Insert("10.0.0.11", one(&Device{IP: "10.0.0.11", Alive: true, Name: "buh-1", NameFrom: "rdp"})); n.Name != "buh-1" || len(m.Links) != links {
 		t.Errorf("%+v", n)
 	}
 	// второй адрес маршрутизатора — то же устройство
-	if n := m.Insert("10.0.1.1", one(&Device{IP: "10.0.1.1", Alive: true})); n.ID != "10.0.0.1" {
+	if n, _ := m.Insert("10.0.1.1", one(&Device{IP: "10.0.1.1", Alive: true})); n.ID != "10.0.0.1" {
 		t.Errorf("%+v", n)
 	}
 
@@ -168,4 +169,80 @@ func TestManual(t *testing.T) {
 		}
 	}
 	find(t, next, "10.5.0.2", "10.0.0.2")
+}
+
+// Устройство, добавленное по IP, сразу встаёт на свой порт: о нём спрашивают
+// коммутаторы, которые уже есть на карте.
+func TestInsertAtPort(t *testing.T) {
+	net := network()
+	var switches []*Device
+	for _, d := range net {
+		if d.Topology != nil {
+			switches = append(switches, d)
+		}
+	}
+	without := func(ips ...string) *Map {
+		return Build([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}, slices.DeleteFunc(slices.Clone(net), func(d *Device) bool { return slices.Contains(ips, d.IP) }), nil)
+	}
+	add := func(m *Map, d *Device) (*Node, bool) {
+		return m.Insert(d.IP, m.Around(d.IP, []*Device{d}, switches, nil))
+	}
+
+	// один на порту
+	m := without("10.0.0.11")
+	n, ok := add(m, &Device{IP: "10.0.0.11", Alive: true, MAC: mPC1})
+	if l := find(t, m, "10.0.0.11", "10.0.0.3"); !ok || l.Kind != "direct" || l.Via != "fdb" {
+		t.Errorf("%v %+v", ok, l)
+	}
+	if to, port := m.Place(n); to == nil || to.ID != "10.0.0.3" || port != "1" {
+		t.Errorf("%+v %s", to, port)
+	}
+	// второй на том же порту: появляется коммутатор без управления, сосед переезжает за него
+	m = without("10.0.0.13")
+	find(t, m, "10.0.0.12", "10.0.0.3")
+	n, _ = add(m, &Device{IP: "10.0.0.13", MAC: mPC3})
+	hub := hubID("10.0.0.3", "2")
+	find(t, m, hub, "10.0.0.3")
+	find(t, m, hub, "10.0.0.12")
+	find(t, m, hub, "10.0.0.13")
+	if to, port := m.Place(n); to == nil || to.ID != "10.0.0.3" || port != "2" {
+		t.Errorf("%+v %s", to, port)
+	}
+	for _, l := range m.Links {
+		if l.A == "10.0.0.3" && l.B == "10.0.0.12" || l.B == "10.0.0.3" && l.A == "10.0.0.12" {
+			t.Error("осталась старая связь")
+		}
+	}
+	// машина на узле виртуализации
+	m = without("10.0.0.21")
+	add(m, &Device{IP: "10.0.0.21", Alive: true, MAC: mVM})
+	if l := find(t, m, "10.0.0.21", "10.0.0.20"); l.Kind != "vm" {
+		t.Errorf("%+v", l)
+	}
+	// MAC узнаём у маршрутизатора, даже если само устройство молчит
+	m = without("10.0.0.11")
+	net[0].Topology.ARP = map[string]string{"10.0.0.11": mPC1}
+	n, ok = m.Insert("10.0.0.11", m.Around("10.0.0.11", nil, switches, nil))
+	if !ok || n.State != "silent" || n.MAC != mPC1 {
+		t.Errorf("%v %+v", ok, n)
+	}
+	// было «где-то в сети», при повторной проверке нашёлся порт
+	m = without("10.0.0.11")
+	m.Insert("10.0.0.11", Build(nil, []*Device{{IP: "10.0.0.11", Alive: true}}, nil))
+	find(t, m, "10.0.0.11", "net:10.0.0.0/24")
+	if _, ok = add(m, &Device{IP: "10.0.0.11", Alive: true}); !ok {
+		t.Error("место не нашлось")
+	}
+	find(t, m, "10.0.0.11", "10.0.0.3")
+	for _, l := range m.Links {
+		if l.Kind == "guess" && (l.A == "10.0.0.11" || l.B == "10.0.0.11") {
+			t.Error("осталась догадка")
+		}
+	}
+	// ничего не знаем — как раньше, к сети
+	m = without()
+	if _, ok = add(m, &Device{IP: "10.0.0.77", Alive: true}); ok {
+		t.Error("место придумано")
+	}
+	find(t, m, "10.0.0.77", "net:10.0.0.0/24")
 }

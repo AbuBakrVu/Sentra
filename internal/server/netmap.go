@@ -66,9 +66,10 @@ type netmapper struct {
 	edits  sync.Mutex // правки и сама карта
 	sched  sync.Mutex // расписание
 	scan   func(context.Context, netmap.Config, netmap.Progress) ([]*netmap.Device, error)
+	read   func(context.Context, netmap.Config, *netmap.Map) []*netmap.Device
 }
 
-func newNetmapper() *netmapper { return &netmapper{scan: netmap.Scan} }
+func newNetmapper() *netmapper { return &netmapper{scan: netmap.Scan, read: netmap.ReadSwitches} }
 
 var netmapTypes = []string{"router", "switch", "firewall", "ap", "hypervisor", "server", "vm", "pc", "printer", "camera", "phone", "nas", "unknown"}
 
