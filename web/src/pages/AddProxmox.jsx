@@ -84,6 +84,24 @@ function ConsoleSteps() {
   )
 }
 
+// Переустановка Sentra: пользователь и токен в Proxmox остались, а секрет потерян.
+function LostToken() {
+  return (
+    <details className="help">
+      <summary>Sentra уже подключали раньше, а секрет токена не сохранился</summary>
+      <p>Так бывает, если прежний сервер Sentra удалён. Пользователь и токен в Proxmox остались, поэтому команды пишут <code>user 'sentra@pve' already exists</code> и <code>Token already exists</code>. Это не поломка. Узнать старый секрет нельзя, нужно выпустить токен заново.</p>
+      <ul>
+        <li><b>Прежний сервер удалён:</b> удалите старый токен и создайте новый с тем же именем. Права пользователя сохранятся.
+          <CopyBlock text={'pveum user token remove sentra@pve monitor\npveum user token add sentra@pve monitor --privsep 0'} />
+          В веб-интерфейсе: <b>Datacenter › Permissions › API Tokens</b>, выберите токен <code>monitor</code>, нажмите <b>Remove</b> и создайте его снова, как описано выше.</li>
+        <li><b>Прежний сервер ещё работает:</b> старый токен не удаляйте, иначе тот сервер потеряет связь с Proxmox. Создайте второй токен и укажите в форме его ID, <code>sentra@pve!monitor2</code>.
+          <CopyBlock text="pveum user token add sentra@pve monitor2 --privsep 0" /></li>
+      </ul>
+      <p>Новый секрет (<b>value</b>) скопируйте сразу: он тоже показывается один раз.</p>
+    </details>
+  )
+}
+
 export function CopyBlock({ text }) {
   const code = useRef(null)
   const [copied, setCopied] = useState(false)
@@ -204,6 +222,7 @@ export default function AddProxmox() {
             <button type="button" className={how === 'console' ? 'seg active' : 'seg'} onClick={() => setHow('console')}>В консоли</button>
           </div>
           {how === 'web' ? <WebSteps /> : <ConsoleSteps />}
+          <LostToken />
           <details className="help">
             <summary>Необязательно: диски внутри виртуальных машин</summary>
             <p>Proxmox не знает, насколько заполнен диск внутри ВМ: это знает только её система. Sentra спрашивает об этом гостевой агент QEMU. Для этого токену нужно ещё одно право, а в машине должен работать агент.</p>

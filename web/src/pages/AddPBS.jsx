@@ -33,6 +33,12 @@ function TokenInstructions({ datastore }) {
       why: 'У нового токена пустой список прав. Эта команда даёт Sentra доступ на просмотр выбранного хранилища.',
     },
   ]
+  // Прежний секрет потерян: выпускаем токен заново и выдаём ему роль.
+  const reissue = (token, remove = false) => [
+    ...(remove ? [`proxmox-backup-manager user delete-token sentra@pbs ${token}`] : []),
+    `proxmox-backup-manager user generate-token sentra@pbs ${token}`,
+    `proxmox-backup-manager acl update '${path}' DatastoreAudit --auth-id 'sentra@pbs!${token}' --propagate true`,
+  ].join('\n')
   const commandBlock = commands.map(({ command }) => command).join('\n')
 
   return (
@@ -67,6 +73,18 @@ function TokenInstructions({ datastore }) {
         </>
       )}
       <p className="muted small">Секрет показывается только при создании токена.</p>
+      <details className="help">
+        <summary>Sentra уже подключали раньше, а секрет токена не сохранился</summary>
+        <p>Так бывает, если прежний сервер Sentra удалён, а пользователь и токен в PBS остались. Узнать старый секрет нельзя, нужно выпустить токен заново.</p>
+        <ul>
+          <li><b>Прежний сервер удалён:</b> удалите старый токен, создайте новый с тем же именем и снова выдайте ему роль.
+            <CopyBlock key={reissue('monitor', true)} text={reissue('monitor', true)} />
+            В веб-интерфейсе: <b>Configuration → Access Control</b>, в разделе API-токенов удалите <code>monitor</code>, затем создайте его снова и проверьте права, как описано выше.</li>
+          <li><b>Прежний сервер ещё работает:</b> старый токен не удаляйте, иначе тот сервер потеряет связь с PBS. Создайте второй токен и укажите в форме его ID, <code>sentra@pbs!monitor2</code>.
+            <CopyBlock key={reissue('monitor2')} text={reissue('monitor2')} /></li>
+        </ul>
+        <p>Новый секрет (<b>value</b>) скопируйте сразу: он тоже показывается один раз.</p>
+      </details>
     </>
   )
 }
