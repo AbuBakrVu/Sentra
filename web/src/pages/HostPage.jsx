@@ -11,6 +11,7 @@ import { marksFor } from '../marks.js'
 import SNMPPorts from './SNMPPorts.jsx'
 import { ms } from './Internet.jsx'
 import WindowsDetails from './WindowsDetails.jsx'
+import { SizePicker } from '../scale.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
 
@@ -78,10 +79,13 @@ export default function HostPage({ id, canManage }) {
   const staleSNMP = isSNMP && (h.snmp_poll_failed || !h.last_seen || Date.now() / 1000 - h.last_seen >= 180)
   const isPBS = h.kind === 'pbs'
   const rangePicker = (
-    <div className="toolbar" role="group" aria-label="Период графиков">
-      {rangeList.map(([r, label]) => (
-        <button key={r} className={range === r ? 'seg active' : 'seg'} aria-pressed={range === r} onClick={() => pickRange(r)}>{label}</button>
-      ))}
+    <div className="chart-tools">
+      <div className="toolbar" role="group" aria-label="Период графиков">
+        {rangeList.map(([r, label]) => (
+          <button key={r} className={range === r ? 'seg active' : 'seg'} aria-pressed={range === r} onClick={() => pickRange(r)}>{label}</button>
+        ))}
+      </div>
+      <SizePicker kind="charts" label="Размер графиков" />
     </div>
   )
   const pve = isPVE(h)

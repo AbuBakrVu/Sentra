@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import { api } from './api.js'
+import { chartHeight, useSize } from './scale.jsx'
 import { bitrate, pct } from './format.js'
 
 // Цвета рядов: различимы между собой и не совпадают со статусными.
@@ -20,6 +21,13 @@ const tint = { warning: '168, 111, 0', critical: '194, 57, 47' }
 export default function Chart({ hostId, metric, range, title, refreshKey, marks, iface }) {
   const box = useRef(null)
   const plot = useRef(null)
+  const [size] = useSize('charts')
+  const height = chartHeight[size]
+  const hRef = useRef(height)
+  hRef.current = height
+  useEffect(() => {
+    if (plot.current && box.current) plot.current.setSize({ width: box.current.clientWidth, height })
+  }, [height])
   const mk = useRef(marks)
   mk.current = marks
   useEffect(() => { plot.current?.redraw(false) }, [marks])
@@ -37,7 +45,7 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
       const unit = d.unit
       const opts = {
         width: box.current.clientWidth,
-        height: 200,
+        height: hRef.current,
         cursor: { points: { size: 6 } },
         legend: { live: true },
         hooks: {
@@ -108,7 +116,7 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
   useEffect(() => {
     if (!box.current) return
     const ro = new ResizeObserver(() => {
-      if (plot.current && box.current) plot.current.setSize({ width: box.current.clientWidth, height: 200 })
+      if (plot.current && box.current) plot.current.setSize({ width: box.current.clientWidth, height: hRef.current })
     })
     ro.observe(box.current)
     return () => { ro.disconnect(); plot.current?.destroy(); plot.current = null }

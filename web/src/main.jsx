@@ -8,5 +8,8 @@ import '@fontsource/onest/latin-500.css'
 import '@fontsource/onest/latin-600.css'
 import './styles.css'
 import App from './App.jsx'
+import { applySizes } from './scale.jsx'
+
+applySizes()
 
 createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>)

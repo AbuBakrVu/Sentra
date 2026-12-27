@@ -701,3 +701,33 @@ body.col-dragging { cursor: col-resize; user-select: none; }
 .other-ports summary { cursor: pointer; padding: 4px 0; }
 .other-ports[open] summary { margin-bottom: 8px; }
 .port-traffic { margin-top: 16px; }
+
+/* ---------- размер плиток и графиков (переключатель на обзоре и в карточке) ---------- */
+.chart-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.chart-tools .toolbar { margin: 0; }
+.port-traffic .chart-tools { margin-bottom: 12px; }
+
+html[data-tiles="s"] .grid { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+html[data-tiles="s"] .groups { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); }
+html[data-tiles="s"] .tile { padding: 11px 13px; border-radius: 14px; }
+html[data-tiles="s"] .tile-name { font-size: 15px; }
+html[data-tiles="s"] .tile-sub { font-size: 12px; margin-bottom: 8px; }
+html[data-tiles="s"] .meters { gap: 5px; }
+html[data-tiles="s"] .meter { grid-template-columns: 46px 1fr 36px; gap: 7px; font-size: 12px; }
+html[data-tiles="s"] .tile-issues, html[data-tiles="s"] .tile-note { font-size: 12px; }
+html[data-tiles="s"] .tile .tile-av { padding-top: 8px; }
+
+html[data-tiles="l"] .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 18px; }
+html[data-tiles="l"] .groups { grid-template-columns: repeat(auto-fill, minmax(min(100%, 760px), 1fr)); }
+html[data-tiles="l"] .tile { padding: 20px 22px; }
+html[data-tiles="l"] .tile-name { font-size: 20px; }
+html[data-tiles="l"] .tile-sub { font-size: 14.5px; margin-bottom: 16px; }
+html[data-tiles="l"] .meters { gap: 10px; }
+html[data-tiles="l"] .meter { grid-template-columns: 64px 1fr 48px; font-size: 14.5px; }
+html[data-tiles="l"] .meter-track { height: 8px; border-radius: 4px; }
+html[data-tiles="l"] .tile-issues, html[data-tiles="l"] .tile-note { font-size: 14.5px; }
+
+html[data-charts="s"] .charts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; }
+html[data-charts="s"] .chart { padding: 10px 12px 6px; }
+html[data-charts="s"] .chart h3 { font-size: 14px; margin-bottom: 4px; }
+html[data-charts="l"] .charts { grid-template-columns: 1fr; }

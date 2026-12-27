@@ -6,6 +6,7 @@ import Icon from '../Icons.jsx'
 import AvailabilityBar, { avText, avTone, hadProblems, pctText, pctTone } from '../Availability.jsx'
 import Fresh from '../Fresh.jsx'
 import { inetStatusText, lossText, ms, wanTitle } from './Internet.jsx'
+import { SizePicker } from '../scale.jsx'
 
 const order = { critical: 0, offline: 1, warning: 2, waiting: 3, ok: 4, stopped: 5 }
 const sevText = { 1: 'Внимание', 2: 'Авария' }
@@ -775,6 +776,7 @@ export default function Overview({ canManage }) {
           <button className={viewMode === 'tiles' ? 'seg active' : 'seg'} onClick={() => pickView('tiles')}>Плитки</button>
           <button className={viewMode === 'table' ? 'seg active' : 'seg'} onClick={() => pickView('table')}>Таблица</button>
         </div>
+        {viewMode === 'tiles' && <SizePicker kind="tiles" label="Размер плиток" />}
       </div>
 
       {allGroups.length === 0 && <p className="muted">Таких устройств нет.</p>}
