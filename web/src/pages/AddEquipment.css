@@ -39,11 +39,11 @@
   gap: 12px;
   min-height: 64px;
   padding: 0 20px;
-  border: 1.5px solid var(--night);
+  border: 1.5px solid var(--accent);
   border-radius: 999px;
-  background: #fff;
+  background: var(--field);
   color: var(--ink-2);
-  box-shadow: 0 10px 26px rgba(36, 86, 59, .10);
+  box-shadow: 0 10px 26px rgba(var(--ring), .10);
 }
 
 .equipment-search:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -79,8 +79,8 @@
   cursor: pointer;
   font: inherit;
 }
-.equipment-quick button:hover { background: var(--brand-bg); border-color: var(--night); }
-.equipment-quick button[aria-pressed="true"] { background: var(--brand-bg); color: var(--night-2); border-color: var(--night); }
+.equipment-quick button:hover { background: var(--brand-bg); border-color: var(--accent); }
+.equipment-quick button[aria-pressed="true"] { background: var(--brand-bg); color: var(--brand-strong); border-color: var(--accent); }
 
 .equipment-layout {
   display: grid;
@@ -117,7 +117,7 @@
   height: 24px;
   padding-inline: 5px;
   border-radius: 999px;
-  background: #dedfdb;
+  background: var(--count-bg);
   font-size: 13px;
 }
 .equipment-categories button[aria-pressed="true"] .equipment-count { background: var(--night-2); }
@@ -141,7 +141,7 @@
   padding: 13px 17px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--field);
 }
 .equipment-item h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .equipment-item p { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }

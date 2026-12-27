@@ -15,6 +15,8 @@ const P = {
   check: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.2 2.4 2.4 4.6-4.8" /></>,
   chevron: <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />,
   globe: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5Z" strokeLinejoin="round" /></>,
+  moon: <path d="M19.5 14.3A8 8 0 0 1 9.7 4.500a8 8 0 1 0 9.8 9.800Z" strokeLinejoin="round" />,
+  sun: <><circle cx="12" cy="12" r="3.8" /><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M18 6l-1.4 1.400M7.4 16.6 6 18" /></>,
   pulse: <path d="M3 12h4l2.5-6 4 12 2.5-6h5" strokeLinejoin="round" />,
 }
 

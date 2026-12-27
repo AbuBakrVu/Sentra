@@ -4,9 +4,16 @@ import 'uplot/dist/uPlot.min.css'
 import { api } from './api.js'
 import { chartHeight, useSize } from './scale.jsx'
 import { bitrate, pct } from './format.js'
+import { useTheme } from './theme.jsx'
 
 // Цвета рядов: различимы между собой и не совпадают со статусными.
-const palette = ['#2E7A50', '#3F6FB8', '#C2772A', '#8A5BB8', '#1E9AA0', '#B8476A', '#6A6D67', '#7C8B2E']
+// Для тёмной темы — свои ступени тех же цветов: светлые на тёмном фоне сливаются.
+const looks = {
+  light: { palette: ['#2E7A50', '#3F6FB8', '#C2772A', '#8A5BB8', '#1E9AA0', '#B8476A', '#6A6D67', '#7C8B2E'],
+    axis: '#6A6D67', grid: '#E6E6E1', fill: '14', tint: { warning: '168, 111, 0', critical: '194, 57, 47' } },
+  dark: { palette: ['#3FA06D', '#5F8BDD', '#C97B2E', '#A273D8', '#2BB0B3', '#C94F7C', '#8D9690', '#97A63F'],
+    axis: '#9FA9A2', grid: '#2F3732', fill: '26', tint: { warning: '227, 177, 85', critical: '240, 133, 123' } },
+}
 
 function fmt(unit, v) {
   if (v == null) return '—'
@@ -16,12 +23,11 @@ function fmt(unit, v) {
   return v.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
 }
 
-const tint = { warning: '168, 111, 0', critical: '194, 57, 47' }
-
 export default function Chart({ hostId, metric, range, title, refreshKey, marks, iface }) {
   const box = useRef(null)
   const plot = useRef(null)
   const [size] = useSize('charts')
+  const { theme } = useTheme()
   const height = chartHeight[size]
   const hRef = useRef(height)
   hRef.current = height
@@ -35,6 +41,7 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
 
   useEffect(() => {
     let alive = true
+    const { palette, axis, grid, fill, tint } = looks[theme]
     api.chart(hostId, metric, range, iface).then((d) => {
       if (!alive) return
       plot.current?.destroy()
@@ -86,14 +93,14 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
           y: unit === '%' ? { range: (u, min, max) => [0, Math.max(100, max)] } : { range: (u, min, max) => [0, max > 0 ? max * 1.15 : 1] },
         },
         axes: [
-          { stroke: '#6A6D67', grid: { stroke: '#E6E6E1' }, ticks: { stroke: '#E6E6E1' }, font: '12px Onest, system-ui',
+          { stroke: axis, grid: { stroke: grid }, ticks: { stroke: grid }, font: '12px Onest, system-ui',
             values: (u, splits) => {
               const span = u.scales.x.max - u.scales.x.min
               return splits.map((ts) => new Date(ts * 1000).toLocaleString('ru-RU', span > 2 * 86400
                 ? { day: 'numeric', month: 'short' }
                 : { hour: '2-digit', minute: '2-digit' }))
             } },
-          { stroke: '#6A6D67', grid: { stroke: '#E6E6E1' }, ticks: { show: false }, size: unit === 'B/s' ? 84 : unit === 'ms' ? 64 : 52,
+          { stroke: axis, grid: { stroke: grid }, ticks: { show: false }, size: unit === 'B/s' ? 84 : unit === 'ms' ? 64 : 52,
             font: '12px Onest, system-ui', values: (u, vals) => vals.map((v) => fmt(unit, v)) },
         ],
         series: [
@@ -102,7 +109,7 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
             label: s.label,
             stroke: palette[i % palette.length],
             width: 1.75,
-            fill: d.series.length === 1 ? palette[0] + '14' : undefined,
+            fill: d.series.length === 1 ? palette[0] + fill : undefined,
             spanGaps: false,
             value: (u, v) => fmt(unit, v),
           })),
@@ -111,7 +118,7 @@ export default function Chart({ hostId, metric, range, title, refreshKey, marks,
       plot.current = new uPlot(opts, [d.timestamps, ...d.series.map((s) => s.values)], box.current)
     }).catch((e) => alive && setState({ loading: false, error: e.message, empty: false, t0: 0, t1: 0 }))
     return () => { alive = false }
-  }, [hostId, metric, range, refreshKey, iface])
+  }, [hostId, metric, range, refreshKey, iface, theme])
 
   useEffect(() => {
     if (!box.current) return

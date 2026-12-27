@@ -11,5 +11,6 @@ import App from './App.jsx'
 import { applySizes } from './scale.jsx'
 
 applySizes()
+document.documentElement.style.background = '' // дальше фон задают стили
 
 createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>)

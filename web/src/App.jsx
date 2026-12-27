@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { api } from './api.js'
 import { can, roleName } from './roles.js'
+import { ThemeButton } from './theme.jsx'
 import Overview from './pages/Overview.jsx'
 import HostPage from './pages/HostPage.jsx'
 import AddEquipment from './pages/AddEquipment.jsx'
@@ -174,6 +175,7 @@ function TopNav({ path, user, logout, canManage }) {
             <Icon name="plus" size={18} /><span>Добавить</span>
           </Link>
         )}
+        <ThemeButton />
         <div className="me me-user">
           <button className="avatar" aria-haspopup="menu" aria-expanded={menu} aria-label={`Пользователь ${user.login}`} onClick={() => setMenu((v) => !v)}>
             {user.login.slice(0, 1).toUpperCase()}
