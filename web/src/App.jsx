@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { api } from './api.js'
+import { can, roleName } from './roles.js'
 import Overview from './pages/Overview.jsx'
 import HostPage from './pages/HostPage.jsx'
 import AddEquipment from './pages/AddEquipment.jsx'
@@ -50,7 +51,10 @@ export default function App() {
     api.me().then(setUser).catch(() => setUser(null))
     const out = () => setUser(null)
     window.addEventListener('sentra:logout', out)
-    return () => window.removeEventListener('sentra:logout', out)
+    // роль могли сменить, пока страница была открыта
+    const fresh = () => api.me().then((u) => setUser((old) => (old && old.role === u.role ? old : u))).catch(() => {})
+    window.addEventListener('focus', fresh)
+    return () => { window.removeEventListener('sentra:logout', out); window.removeEventListener('focus', fresh) }
   }, [])
 
   const logout = useCallback(async () => {
@@ -65,17 +69,18 @@ export default function App() {
 
   let page
   const host = path.match(/^\/hosts\/([a-z0-9_-]+)$/)
-  const canManage = user.role === 'admin'
+  const canManage = can(user, 'engineer')
+  const isAdmin = can(user, 'admin')
   const adding = path === '/add' || path.startsWith('/add/')
   const catalog = canManage && adding
-  if (!canManage && (path === '/users' || adding)) {
-    page = <p className="banner critical" role="alert">Этот раздел доступен администратору.</p>
+  if ((!isAdmin && path === '/users') || (!canManage && adding)) {
+    page = <p className="banner critical" role="alert">{adding ? 'Подключать устройства могут инженер и администратор.' : 'Этот раздел доступен администратору.'}</p>
   } else if (path === '/internet' || host?.[1] === 'internet') page = <Internet canManage={canManage} />
-  else if (host) page = <HostPage key={host[1]} id={host[1]} canManage={canManage} />
+  else if (host) page = <HostPage key={host[1]} id={host[1]} canManage={canManage} canAck={can(user, 'operator')} />
   else if (catalog) page = <AddEquipment path={path} />
   else if (path === '/settings') page = <Settings />
-  else if (path === '/users') page = <Users />
-  else if (path === '/problems') page = <Problems canManage={canManage} />
+  else if (path === '/users') page = <Users me={user} />
+  else if (path === '/problems') page = <Problems canAck={can(user, 'operator')} />
   else if (path === '/map') page = <NetMap canManage={canManage} />
   else if (path === '/brief') page = <Brief />
   else page = <Overview canManage={canManage} />
@@ -175,11 +180,11 @@ function TopNav({ path, user, logout, canManage }) {
           </button>
           {menu && (
             <div className="me-pop" role="menu">
-              <p><b>{user.login}</b><small>{canManage ? 'Администратор' : 'Только просмотр'}</small></p>
+              <p><b>{user.login}</b><small>{roleName(user.role)}</small></p>
               <Link to="/wall" role="menuitem" onClick={() => setMenu(false)}><Icon name="grid" size={18} />Экран на стену</Link>
               <Link to="/brief" role="menuitem" onClick={() => setMenu(false)}><Icon name="check" size={18} />Сводка для директора</Link>
               <Link to="/settings" role="menuitem" onClick={() => setMenu(false)}><Icon name="gear" size={18} />Настройки</Link>
-              {canManage && <Link to="/users" role="menuitem" onClick={() => setMenu(false)}><Icon name="plus" size={18} />Пользователи</Link>}
+              {can(user, 'admin') && <Link to="/users" role="menuitem" onClick={() => setMenu(false)}><Icon name="plus" size={18} />Пользователи</Link>}
               <button role="menuitem" onClick={logout}><Icon name="logout" size={18} />Выйти</button>
             </div>
           )}

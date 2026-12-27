@@ -131,7 +131,7 @@ export default function NetMap({ canManage }) {
       {data.scan.error && !running && <p className="banner warning" role="status">{data.scan.error}</p>}
       {running && <Running scan={data.scan} canManage={canManage} stop={() => api.netmapStop().then(load).catch((e) => setError(e.message))} />}
       {showForm && <ScanForm data={data} first={!map} reload={load} started={() => { setForm(false); setSel(null); load() }} />}
-      {!map && !running && !canManage && <p className="muted">Карты пока нет: её создаёт администратор.</p>}
+      {!map && !running && !canManage && <p className="muted">Карты пока нет: её создаёт инженер или администратор.</p>}
 
       {map && view === 'map' && (
         <Canvas nodes={nodes} links={map.links} edits={data.edits} query={query} ends={ends} setEnds={setEnds} sel={sel} setSel={setSel}
