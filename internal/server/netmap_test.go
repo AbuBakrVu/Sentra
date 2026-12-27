@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,26 +65,35 @@ func TestNetmap(t *testing.T) {
 	}
 
 	// расписание
-	do(s.putNetmapSchedule, "PUT", `{"schedule":"hourly","hour":3}`, 400, admin)
-	do(s.putNetmapSchedule, "PUT", `{"schedule":"daily","hour":24}`, 400, admin)
-	other := (time.Now().Hour() + 5) % 24
-	do(s.putNetmapSchedule, "PUT", fmt.Sprintf(`{"schedule":"daily","hour":%d}`, other), 200, admin)
-	at := time.Date(2026, 12, 29, other, 0, 30, 0, time.Local)
-	if s.autoNetmap(at.Add(-2*time.Hour)) || !s.autoNetmap(at) {
-		t.Error("запуск только в назначенный час")
+	for _, bad := range []string{`{"mode":"hourly"}`, `{"mode":"interval","every":0,"unit":"day"}`, `{"mode":"interval","every":13,"unit":"month"}`,
+		`{"mode":"interval","every":1,"unit":"year"}`, `{"mode":"weekdays","days":[]}`, `{"mode":"weekdays","days":[0,3]}`, `{"mode":"weekdays","days":[1],"minute":1440}`} {
+		do(s.putNetmapSchedule, "PUT", bad, 400, admin)
+	}
+	do(s.putNetmapSchedule, "PUT", `{"mode":"interval","every":2,"unit":"day","minute":690}`, 200, admin)
+	next := time.Unix(s.netmapNext(), 0)
+	if want := time.Now().AddDate(0, 0, 2); next.Day() != want.Day() || next.Hour() != 11 || next.Minute() != 30 {
+		t.Errorf("следующий запуск: %s", next)
+	}
+	if s.autoNetmap(next.Add(-time.Minute)) || !s.autoNetmap(next.Add(20*time.Second)) {
+		t.Error("запуск только в свой срок")
 	}
 	wait()
-	if s.autoNetmap(at.Add(5 * time.Minute)) {
-		t.Error("второй запуск в тот же день")
+	if s.autoNetmap(next.Add(5*time.Minute)) || s.netmapNext() != next.AddDate(0, 0, 2).Unix() {
+		t.Error("после запуска срок сдвигается на два дня")
 	}
-	if !s.autoNetmap(at.AddDate(0, 0, 1)) {
-		t.Error("нет запуска на следующий день")
+	// сервер был выключен: запуск в ближайшие 11:30, а не через два дня
+	late := next.AddDate(0, 0, 5).Add(3 * time.Hour)
+	if s.autoNetmap(late) || s.netmapNext() != next.AddDate(0, 0, 6).Unix() {
+		t.Errorf("пропущенный срок: %s", time.Unix(s.netmapNext(), 0))
 	}
-	wait()
 	do(s.startNetmap, "POST", `{"networks":["192.168.7.0/24"]}`, 202, admin)
 	wait()
-	if c := s.netmapConfig(); c.Schedule != "daily" || c.Hour != other {
+	if c := s.netmapConfig().Schedule; c.Mode != "interval" || c.Every != 2 {
 		t.Errorf("ручной запуск сбросил расписание: %+v", c)
+	}
+	do(s.putNetmapSchedule, "PUT", `{"mode":""}`, 200, admin)
+	if s.netmapNext() != 0 || s.autoNetmap(late.AddDate(1, 0, 0)) {
+		t.Error("расписание отключено")
 	}
 	do(s.findNetworks, "POST", `{}`, 400, admin)
 	do(s.findNetworks, "POST", `{"addr":"8.8.8.8"}`, 400, admin)
@@ -104,18 +112,29 @@ func TestNetmap(t *testing.T) {
 	}
 }
 
-func TestNextNetmap(t *testing.T) {
-	now := time.Date(2026, 12, 27, 12, 30, 0, 0, time.UTC) // воскресенье
+func TestNetmapSchedule(t *testing.T) {
+	const f = "2006-01-02 15:04"
 	for _, c := range []struct {
-		mode string
-		hour int
-		want string
-	}{{"daily", 11, "2026-12-28 11"}, {"daily", 15, "2026-12-27 15"}, {"daily", 12, "2026-12-28 12"}, {"weekly", 11, "2026-12-28 11"}} {
-		if got := nextNetmap(netmapConfig{Networks: []string{"x"}, Schedule: c.mode, Hour: c.hour}, now).Format("2006-01-02 15"); got != c.want {
-			t.Errorf("%+v: %s", c, got)
+		s          netmapSchedule
+		from, want string
+	}{
+		{netmapSchedule{Mode: "interval", Every: 6, Unit: "hour"}, "2026-12-27 20:15", "2026-12-28 02:15"},
+		{netmapSchedule{Mode: "interval", Every: 1, Unit: "day", Minute: 660}, "2026-12-27 09:00", "2026-12-28 11:00"},
+		{netmapSchedule{Mode: "interval", Every: 2, Unit: "week", Minute: 660}, "2026-12-27 11:00", "2027-01-10 11:00"},
+		{netmapSchedule{Mode: "interval", Every: 1, Unit: "month", MonthDay: 31}, "2027-01-31 00:00", "2027-02-28 00:00"},
+		{netmapSchedule{Mode: "interval", Every: 1, Unit: "month", MonthDay: 31}, "2027-02-28 00:00", "2027-03-31 00:00"},
+		{netmapSchedule{Mode: "interval", Every: 3, Unit: "month", MonthDay: 27}, "2026-12-27 00:00", "2027-03-27 00:00"},
+		// 27 декабря 2026 — воскресенье
+		{netmapSchedule{Mode: "weekdays", Days: []int{3, 5}, Minute: 570}, "2026-12-27 12:00", "2026-12-30 09:30"},
+		{netmapSchedule{Mode: "weekdays", Days: []int{7}, Minute: 570}, "2026-12-27 09:30", "2027-01-03 09:30"},
+		{netmapSchedule{Mode: "weekdays", Days: []int{7}, Minute: 570}, "2026-12-27 09:00", "2026-12-27 09:30"},
+	} {
+		from, _ := time.Parse(f, c.from)
+		if got := c.s.after(from).Format(f); got != c.want {
+			t.Errorf("%+v от %s: %s, ожидалось %s", c.s, c.from, got, c.want)
 		}
 	}
-	if !nextNetmap(netmapConfig{Networks: []string{"x"}}, now).IsZero() {
+	if !(netmapSchedule{}).after(time.Now()).IsZero() {
 		t.Error("без расписания")
 	}
 }

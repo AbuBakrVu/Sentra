@@ -7,7 +7,7 @@
 .nm-sum { margin: 4px 0 0; }
 .nm-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .nm-tools .toolbar { margin: 0; }
-.nm-q, .nm-form textarea, .nm-form input:not([type=checkbox]), .nm-sched select, .nm-panel input, .nm-panel select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; min-width: 0; }
+.nm-q, .nm-form textarea, .nm-form input:not([type=checkbox]), .nm-sched select, .nm-sched input, .nm-panel input, .nm-panel select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; min-width: 0; }
 .nm-q { width: 200px; }
 
 .nm-form { display: grid; gap: 14px; justify-items: start; }
@@ -33,8 +33,16 @@
 .nm-find li b { min-width: 140px; font-weight: 500; }
 .nm-find li .link-btn { margin-left: auto; }
 .nm-find li .link-btn:disabled { color: var(--ink-2); text-decoration: none; cursor: default; }
-.nm-sched > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.nm-sched p { margin: 8px 0 0; max-width: 80ch; }
+.nm-sched { display: grid; gap: 12px; justify-items: start; }
+.nm-sched p { margin: 0; max-width: 80ch; }
+.nm-sched .toolbar { margin: 0; }
+.nm-when { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.nm-when label { display: inline-flex; align-items: center; gap: 10px; }
+.nm-when input[type=number] { width: 84px; }
+.nm-days { display: flex; gap: 6px; }
+.nm-days button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.nm-days button:hover { border-color: var(--ink-2); }
+.nm-days button.on { background: var(--night); border-color: var(--night); color: #fff; }
 .nm-only { margin: 0; }
 
 .nm-run > div { display: flex; align-items: center; gap: 12px; }

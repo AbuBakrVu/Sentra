@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,90 +21,197 @@ import (
 // Автоматика карты сети: сканирование по расписанию и поиск сетей у
 // маршрутизаторов.
 
-const netmapAutoKey = "netmap_last_auto" // дата последнего запуска по расписанию
+const (
+	netmapNextKey = "netmap_next" // время следующего запуска, unix
+	netmapGrace   = time.Hour     // насколько позже назначенного ещё можно начать
+)
 
-// nextNetmap — ближайшее время запуска по часам сервера; ноль — расписания нет.
-func nextNetmap(cfg netmapConfig, now time.Time) time.Time {
-	if len(cfg.Networks) == 0 || cfg.Schedule != "daily" && cfg.Schedule != "weekly" {
-		return time.Time{}
+// netmapSchedule — когда обновлять карту. Время — по часам сервера.
+type netmapSchedule struct {
+	Mode     string `json:"mode"`            // interval, weekdays, пусто — только вручную
+	Every    int    `json:"every,omitempty"` // interval: каждые N…
+	Unit     string `json:"unit,omitempty"`  // hour, day, week, month
+	Days     []int  `json:"days,omitempty"`  // weekdays: 1 — понедельник, 7 — воскресенье
+	Minute   int    `json:"minute"`          // минут от полуночи; для hour не нужно
+	MonthDay int    `json:"month_day,omitempty"`
+}
+
+var netmapUnitMax = map[string]int{"hour": 720, "day": 365, "week": 52, "month": 12}
+
+func (c *netmapSchedule) validate() error {
+	if c.Minute < 0 || c.Minute >= 24*60 {
+		return errors.New("Проверьте время запуска")
 	}
-	t := time.Date(now.Year(), now.Month(), now.Day(), cfg.Hour, 0, 0, 0, now.Location())
-	for !t.After(now) || cfg.Schedule == "weekly" && t.Weekday() != time.Monday {
-		t = t.AddDate(0, 0, 1)
+	switch c.Mode {
+	case "":
+		*c = netmapSchedule{}
+	case "interval":
+		limit, ok := netmapUnitMax[c.Unit]
+		if !ok || c.Every < 1 || c.Every > limit {
+			return errors.New("Проверьте промежуток: до 720 часов, 365 дней, 52 недель или 12 месяцев")
+		}
+		c.Days = nil
+	case "weekdays":
+		slices.Sort(c.Days)
+		c.Days = slices.Compact(c.Days)
+		if len(c.Days) == 0 || c.Days[0] < 1 || c.Days[len(c.Days)-1] > 7 {
+			return errors.New("Выберите хотя бы один день недели")
+		}
+		c.Every, c.Unit = 0, ""
+	default:
+		return errors.New("Проверьте расписание")
 	}
-	return t
+	return nil
+}
+
+func (c netmapSchedule) at(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), c.Minute/60, c.Minute%60, 0, 0, day.Location())
+}
+
+// after — запуск, который следует за моментом from; ноль — расписания нет.
+func (c netmapSchedule) after(from time.Time) time.Time {
+	switch {
+	case c.Mode == "weekdays" && len(c.Days) > 0:
+		for d := range 8 {
+			t := c.at(from.AddDate(0, 0, d))
+			if t.After(from) && slices.Contains(c.Days, (int(t.Weekday())+6)%7+1) {
+				return t
+			}
+		}
+	case c.Mode == "interval" && c.Every > 0:
+		switch c.Unit {
+		case "hour":
+			return from.Add(time.Duration(c.Every) * time.Hour)
+		case "day":
+			return c.at(from.AddDate(0, 0, c.Every))
+		case "week":
+			return c.at(from.AddDate(0, 0, 7*c.Every))
+		case "month":
+			// 31-е число в коротком месяце — последний его день, а не начало следующего
+			day := c.MonthDay
+			if day == 0 {
+				day = from.Day()
+			}
+			first := time.Date(from.Year(), from.Month()+time.Month(c.Every), 1, 0, 0, 0, 0, from.Location())
+			last := first.AddDate(0, 1, -1).Day()
+			return c.at(first.AddDate(0, 0, min(day, last)-1))
+		}
+	}
+	return time.Time{}
+}
+
+// nearest — ближайший подходящий запуск, когда свой срок уже прошёл: сервер
+// был выключен. Раз в месяц не должно превращаться в раз в два.
+func (c netmapSchedule) nearest(now time.Time) time.Time {
+	if c.Mode != "interval" {
+		return c.after(now)
+	}
+	if c.Unit == "hour" {
+		return now
+	}
+	if t := c.at(now); t.After(now) {
+		return t
+	}
+	return c.at(now.AddDate(0, 0, 1))
+}
+
+func (s *Server) netmapNext() int64 {
+	n, _ := strconv.ParseInt(s.st.Setting(netmapNextKey), 10, 64)
+	return n
+}
+
+func (s *Server) setNetmapNext(t time.Time) error {
+	v := ""
+	if !t.IsZero() {
+		v = strconv.FormatInt(t.Unix(), 10)
+	}
+	return s.st.SetSetting(netmapNextKey, v)
 }
 
 func (s *Server) scheduleNetmap(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {
+		s.autoNetmap(time.Now())
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-tick.C:
-			s.autoNetmap(now)
+		case <-tick.C:
 		}
 	}
 }
 
-// autoNetmap запускает сканирование, если наступил назначенный час. Пропущенный
-// запуск (сервер был выключен) не догоняем, дождёмся следующего.
+// autoNetmap запускает сканирование, если подошёл срок.
 func (s *Server) autoNetmap(now time.Time) bool {
+	s.netmap.sched.Lock()
+	defer s.netmap.sched.Unlock()
 	cfg := s.netmapConfig()
-	if cfg.Schedule != "daily" && cfg.Schedule != "weekly" || now.Hour() != cfg.Hour ||
-		cfg.Schedule == "weekly" && now.Weekday() != time.Monday {
+	if cfg.Schedule.Mode == "" || len(cfg.Networks) == 0 {
 		return false
 	}
-	day := now.Format(time.DateOnly)
-	if s.st.Setting(netmapAutoKey) == day {
+	next := time.Unix(s.netmapNext(), 0)
+	switch late := now.Sub(next); {
+	case next.Unix() == 0:
+		s.setNetmapNext(cfg.Schedule.after(now))
 		return false
+	case late < 0:
+		return false
+	case late > netmapGrace:
+		if next = cfg.Schedule.nearest(now); next.After(now) {
+			s.setNetmapNext(next)
+			return false
+		}
 	}
 	nets, err := netmap.ParseNetworks(cfg.Networks)
 	if err != nil {
 		return false
 	}
 	if err := s.beginNetmap(cfg, nets); err != nil {
-		log.Printf("карта сети: запуск по расписанию: %v", err)
+		log.Printf("карта сети: запуск по расписанию: %v", err) // повторим через минуту
 		return false
 	}
-	s.st.SetSetting(netmapAutoKey, day)
+	s.setNetmapNext(cfg.Schedule.after(now))
 	log.Printf("карта сети: сканирование по расписанию")
 	return true
 }
 
 func (s *Server) putNetmapSchedule(w http.ResponseWriter, r *http.Request, _ *User) {
-	var in struct {
-		Schedule string `json:"schedule"`
-		Hour     int    `json:"hour"`
-	}
-	if err := readJSON(r, &in, 1024); err != nil || in.Hour < 0 || in.Hour > 23 ||
-		in.Schedule != "" && in.Schedule != "daily" && in.Schedule != "weekly" {
+	var in netmapSchedule
+	if err := readJSON(r, &in, 1024); err != nil {
 		httpErr(w, 400, "Проверьте расписание")
 		return
 	}
+	if err := in.validate(); err != nil {
+		httpErr(w, 400, err.Error())
+		return
+	}
+	s.netmap.sched.Lock()
+	defer s.netmap.sched.Unlock()
 	cfg := s.netmapConfig()
-	if in.Schedule != "" && len(cfg.Networks) == 0 {
+	if in.Mode != "" && len(cfg.Networks) == 0 {
 		httpErr(w, 400, "Сначала просканируйте сеть один раз вручную")
 		return
 	}
 	now := time.Now()
-	cfg.Schedule, cfg.Hour = in.Schedule, in.Hour
-	if s.saveNetmapConfig(cfg) != nil {
+	// промежуток в днях и больше считаем от последнего сканирования
+	from := now
+	if last := s.netmapData().Scanned; last > 0 && in.Mode == "interval" && in.Unit != "hour" {
+		from = time.Unix(last, 0)
+	}
+	in.MonthDay = 0
+	if in.Unit == "month" {
+		in.MonthDay = from.Day()
+	}
+	next := in.after(from)
+	if in.Mode != "" && !next.After(now) {
+		next = in.nearest(now)
+	}
+	cfg.Schedule = in
+	if s.saveNetmapConfig(cfg) != nil || s.setNetmapNext(next) != nil {
 		httpErr(w, 500, "Не удалось сохранить расписание")
 		return
 	}
-	// выбранный час уже идёт: первый запуск — в следующий раз, как показано на странице
-	last := ""
-	if now.Hour() == in.Hour {
-		last = now.Format(time.DateOnly)
-	}
-	s.st.SetSetting(netmapAutoKey, last)
-	out := map[string]int64{"next": 0}
-	if t := nextNetmap(cfg, now); !t.IsZero() {
-		out["next"] = t.Unix()
-	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // findNetworks спрашивает сети у маршрутизатора по адресу, а если адрес не

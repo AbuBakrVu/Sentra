@@ -31,11 +31,10 @@ const (
 )
 
 type netmapConfig struct {
-	Networks  []string `json:"networks"`
-	Community string   `json:"community"`
-	UseSaved  bool     `json:"use_saved"`
-	Schedule  string   `json:"schedule,omitempty"` // daily, weekly, пусто — вручную
-	Hour      int      `json:"hour"`
+	Networks  []string       `json:"networks"`
+	Community string         `json:"community"`
+	UseSaved  bool           `json:"use_saved"`
+	Schedule  netmapSchedule `json:"auto"`
 }
 
 // nodeEdit — правки человека поверх результатов сканирования.
@@ -60,6 +59,7 @@ type netmapper struct {
 	state  netmapScan
 	cancel context.CancelFunc
 	edits  sync.Mutex // правки и сама карта
+	sched  sync.Mutex // расписание
 	scan   func(context.Context, netmap.Config, netmap.Progress) ([]*netmap.Device, error)
 }
 
@@ -88,12 +88,12 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 		out["map"] = json.RawMessage(raw)
 	}
 	cfg := s.netmapConfig()
-	if next := nextNetmap(cfg, time.Now()); !next.IsZero() {
-		out["next"] = next.Unix()
+	if next := s.netmapNext(); next > 0 && cfg.Schedule.Mode != "" {
+		out["next"] = next
 	}
 	if u.Role == "admin" {
 		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != "",
-			"schedule": cfg.Schedule, "hour": cfg.Hour}
+			"schedule": cfg.Schedule, "server_time": time.Now().Format("2006-01-02T15:04")}
 		if hosts, err := s.st.Hosts(); err == nil {
 			host, _, err := net.SplitHostPort(r.Host)
 			if err != nil {
@@ -120,6 +120,8 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	s.netmap.sched.Lock()
+	defer s.netmap.sched.Unlock()
 	cfg := s.netmapConfig()
 	cfg.UseSaved, cfg.Networks = in.UseSaved, nil
 	for _, p := range nets {

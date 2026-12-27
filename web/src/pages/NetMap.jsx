@@ -114,6 +114,7 @@ export default function NetMap({ canManage }) {
             {gone > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('gone')}>не найдено {gone}</button></>}.
             {' '}Просканировано {ago(map.scanned)}: {map.networks.length > 4 ? `${map.networks.length} ${plural(map.networks.length, 'сеть', 'сети', 'сетей')}` : map.networks.join(', ')}
             {data.next && !running ? `. Следующее сканирование ${soon(data.next)}` : ''}
+            {canManage && !running && !form && <>. <button type="button" className="link-btn" onClick={() => setForm(true)}>{data.next ? 'Изменить расписание' : 'Настроить расписание'}</button></>}
           </p>}
         </div>
         {map && <div className="nm-tools">
@@ -212,21 +213,71 @@ function FindNetworks({ list, add, community, hint }) {
   )
 }
 
+const WEEK = [['Пн', 'понедельник'], ['Вт', 'вторник'], ['Ср', 'среда'], ['Чт', 'четверг'], ['Пт', 'пятница'], ['Сб', 'суббота'], ['Вс', 'воскресенье']]
+const UNITS = { hour: ['час', 'часа', 'часов', 720], day: ['день', 'дня', 'дней', 365], week: ['неделю', 'недели', 'недель', 52], month: ['месяц', 'месяца', 'месяцев', 12] }
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+
 function Schedule({ cfg, next, reload }) {
+  const saved = cfg.schedule || {}
+  const [mode, setMode] = useState(saved.mode || '')
+  const [every, setEvery] = useState(String(saved.every || 1))
+  const [unit, setUnit] = useState(saved.unit || 'day')
+  const [days, setDays] = useState(saved.days || [1])
+  const [time, setTime] = useState(hhmm(saved.mode ? saved.minute : 660))
   const [error, setError] = useState('')
-  const save = (schedule, hour) => { setError(''); api.netmapSchedule(schedule, hour).then(reload).catch((e) => setError(e.message)) }
-  const hour = cfg.schedule ? cfg.hour : 11
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const [h, m] = time.split(':').map(Number)
+  const n = Number(every)
+  const hourly = mode === 'interval' && unit === 'hour'
+  const body = mode === '' ? { mode } : mode === 'interval'
+    ? { mode, every: n, unit, minute: hourly ? 0 : h * 60 + m }
+    : { mode, days: [...days].sort(), minute: h * 60 + m }
+  const same = mode === (saved.mode || '') && (mode === '' || (body.minute === saved.minute && (mode === 'interval'
+    ? n === saved.every && unit === saved.unit : body.days.join() === (saved.days || []).join())))
+  const valid = mode === '' || ((hourly || time) && (mode === 'interval' ? Number.isInteger(n) && n >= 1 && n <= UNITS[unit][3] : days.length > 0))
+  const change = (set) => (v) => { set(v); setDone(false); setError('') }
+  // часы сервера могут идти по другому поясу, чем у браузера
+  const drift = cfg.server_time && Math.abs(new Date(cfg.server_time) - Date.now()) > 5 * 60000
+
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try { await api.netmapSchedule(body); await reload(); setDone(true) } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
   return (
-    <section className="card nm-sched" aria-labelledby="nm-sched-h">
-      <div><b id="nm-sched-h">Обновлять карту автоматически</b>
-        <select aria-label="Как часто" value={cfg.schedule || ''} onChange={(e) => save(e.target.value, hour)}>
-          <option value="">Нет, только вручную</option><option value="daily">Каждый день</option><option value="weekly">По понедельникам</option></select>
-        {cfg.schedule && <select aria-label="Время по часам сервера" value={hour} onChange={(e) => save(cfg.schedule, Number(e.target.value))}>
-          {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>в {h}:00</option>)}</select>}
-        {next && <span className="muted">Следующее {soon(next)}</span>}</div>
-      <p className="muted small">Сети и доступ берутся из последнего запуска. Выбирайте рабочее время: выключенные компьютеры попадут в «не найдено». С карты они уйдут, если не появятся две недели.</p>
+    <form className="card nm-sched" onSubmit={save} aria-labelledby="nm-sched-h">
+      <b id="nm-sched-h">Обновлять карту</b>
+      <div className="toolbar" role="group" aria-label="Как обновлять">
+        {[['', 'Только вручную'], ['interval', 'Через промежуток'], ['weekdays', 'По дням недели']].map(([k, t]) => (
+          <button key={k} type="button" className={mode === k ? 'seg active' : 'seg'} aria-pressed={mode === k} onClick={() => change(setMode)(k)}>{t}</button>))}
+      </div>
+      {mode === 'interval' && <div className="nm-when">
+        <label htmlFor="nm-every">{plural(n || 1, unit === 'week' ? 'Каждую' : 'Каждый', 'Каждые', 'Каждые')}</label>
+        <input id="nm-every" type="number" min="1" max={UNITS[unit][3]} step="1" value={every} onChange={(e) => change(setEvery)(e.target.value)} />
+        <select aria-label="Единица" value={unit} onChange={(e) => change(setUnit)(e.target.value)}>
+          {Object.entries(UNITS).map(([k, u]) => <option key={k} value={k}>{plural(n || 1, u[0], u[1], u[2])}</option>)}</select>
+        {!hourly && <label>в <input type="time" required value={time} onChange={(e) => change(setTime)(e.target.value)} /></label>}
+      </div>}
+      {mode === 'weekdays' && <div className="nm-when">
+        <div className="nm-days" role="group" aria-label="Дни недели">
+          {WEEK.map(([t, full], i) => { const on = days.includes(i + 1); return (
+            <button key={t} type="button" aria-label={full} aria-pressed={on} className={on ? 'on' : ''}
+              onClick={() => change(setDays)(on ? days.filter((d) => d !== i + 1) : [...days, i + 1])}>{t}</button>) })}</div>
+        <label>в <input type="time" required value={time} onChange={(e) => change(setTime)(e.target.value)} /></label>
+      </div>}
+      {mode === 'weekdays' && days.length === 0 && <p className="muted small">Выберите хотя бы один день.</p>}
+      {mode !== '' && !hourly && drift && <p className="muted small">Время указывается по часам сервера, сейчас на нём {cfg.server_time.slice(11)}.</p>}
+      {mode !== '' && <p className="muted small">Сети и доступ берутся из последнего запуска. Удобнее рабочее время: компьютеры, выключенные при сканировании, попадут в «не найдено».</p>}
+      <div className="nm-when">
+        <button type="submit" className="btn primary" disabled={busy || same || !valid}>{busy ? 'Сохраняем…' : 'Сохранить расписание'}</button>
+        <span className="muted" role="status">{same && next ? `${done ? 'Сохранено. ' : ''}Следующее сканирование ${soon(next)}` : same && done ? 'Сохранено. Карта обновляется только вручную' : ''}</span>
+      </div>
       {error && <p className="banner critical" role="alert">{error}</p>}
-    </section>
+    </form>
   )
 }
 
