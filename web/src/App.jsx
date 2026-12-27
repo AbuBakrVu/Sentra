@@ -9,6 +9,7 @@ import Users from './pages/Users.jsx'
 import Login from './pages/Login.jsx'
 import Problems from './pages/Problems.jsx'
 import Internet from './pages/Internet.jsx'
+import NetMap from './pages/NetMap.jsx'
 import Wall from './pages/Wall.jsx'
 import Brief from './pages/Brief.jsx'
 
@@ -75,13 +76,14 @@ export default function App() {
   else if (path === '/settings') page = <Settings />
   else if (path === '/users') page = <Users />
   else if (path === '/problems') page = <Problems canManage={canManage} />
+  else if (path === '/map') page = <NetMap canManage={canManage} />
   else if (path === '/brief') page = <Brief />
   else page = <Overview canManage={canManage} />
 
   return (
     <div className="shell">
       {catalog ? <EquipmentNav /> : <TopNav path={path} user={user} logout={logout} canManage={canManage} />}
-      <main className={catalog ? 'main equipment-main' : 'main'}>{page}</main>
+      <main className={catalog ? 'main equipment-main' : path === '/map' ? 'main map-main' : 'main'}>{page}</main>
     </div>
   )
 }
@@ -101,6 +103,7 @@ function useOpenCount() {
 const sections = [
   ['/', 'grid', 'Обзор'],
   ['/problems', 'alert', 'Проблемы'],
+  ['/map', 'network', 'Карта сети'],
   ['/internet', 'globe', 'Интернет'],
   ['/settings', 'gear', 'Настройки'],
 ]
