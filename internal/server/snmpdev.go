@@ -362,6 +362,12 @@ func (s *Server) addSNMP(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	// второе такое же устройство начало бы историю с нуля
+	if old, err := s.st.SNMPByAddr(addr); err == nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "snmp_exists", "id": old.ID, "name": old.Name,
+			"error": "Это устройство уже подключено: «" + old.Name + "». Обновите ему доступ, история сохранится"})
+		return
+	}
 	name := strings.TrimSpace(in.Name)
 	if len([]rune(name)) > 100 {
 		httpErr(w, 400, "название до 100 символов")
@@ -417,6 +423,14 @@ func (s *Server) updateSNMP(w http.ResponseWriter, r *http.Request, _ *User) {
 			return
 		}
 	}
+	// при прежнем адресе не мешаем: так чинят старую запись, если рядом уже
+	// завели вторую для того же устройства
+	if addr != d.Addr {
+		if old, err := s.st.SNMPByAddr(addr); err == nil && old.ID != d.ID {
+			httpErr(w, http.StatusConflict, "По этому адресу уже подключено другое устройство: «"+old.Name+"»")
+			return
+		}
+	}
 	a := in.auth()
 	if err := a.Validate(); err != nil {
 		httpErr(w, 400, err.Error())
@@ -428,7 +442,11 @@ func (s *Server) updateSNMP(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 502, err.Error())
 		return
 	}
-	s.st.UpdateSNMPAuth(d.ID, addr, a)
+	if err := s.st.UpdateSNMPAuth(d.ID, addr, a); err != nil {
+		httpErr(w, 500, "Не удалось сохранить доступ")
+		return
+	}
+	log.Printf("изменён доступ SNMP-устройства %s (%s), v%s %s/%s", d.Name, addr, a.Version, a.AuthProto, a.PrivProto)
 	select {
 	case s.snmp.kick <- d.ID:
 	default:

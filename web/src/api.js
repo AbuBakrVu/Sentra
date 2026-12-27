@@ -1,8 +1,9 @@
 export class ApiError extends Error {
-  constructor(status, message, code) {
+  constructor(status, message, code, data) {
     super(message)
     this.status = status
     this.code = code
+    this.data = data
   }
 }
 
@@ -22,7 +23,7 @@ async function call(method, path, body) {
   try { data = await res.json() } catch { /* пустой ответ */ }
   if (!res.ok) {
     if (res.status === 401 && path !== '/api/login') window.dispatchEvent(new Event('sentra:logout'))
-    throw new ApiError(res.status, data?.error || `Ошибка ${res.status}`, data?.code)
+    throw new ApiError(res.status, data?.error || `Ошибка ${res.status}`, data?.code, data)
   }
   return data
 }

@@ -64,6 +64,10 @@ func (s *Store) SNMPDevice(id string) (*SNMPDevice, error) {
 	return scanSNMP(s.db.QueryRow(`SELECT `+snmpCols+` FROM snmp_devices WHERE id=?`, id))
 }
 
+func (s *Store) SNMPByAddr(addr string) (*SNMPDevice, error) {
+	return scanSNMP(s.db.QueryRow(`SELECT `+snmpCols+` FROM snmp_devices WHERE addr=? ORDER BY created_at LIMIT 1`, addr))
+}
+
 func (s *Store) SNMPResult(id string, ok bool, errText string) {
 	if ok {
 		s.db.Exec(`UPDATE snmp_devices SET last_ok=?, last_error='' WHERE id=?`, time.Now().Unix(), id)
