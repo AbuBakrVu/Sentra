@@ -136,10 +136,10 @@ function fleetDays(hosts) {
   return out
 }
 
-function Stat({ title, value, sub, featured, tone = '', to, onClick, children }) {
+function Stat({ title, value, sub, featured, state, tone = '', to, onClick, children }) {
   const arrow = <Icon name="arrow" size={18} />
   return (
-    <div className={featured ? 'stat featured' : 'stat'}>
+    <div className={`stat${featured ? ' featured' : ''}${state ? ` is-${state}` : ''}`}>
       <div className="stat-head">
         <h2>{title}</h2>
         {to ? <Link to={to} className="arrow-btn" aria-label={`Открыть: ${title}`}>{arrow}</Link>
@@ -727,11 +727,11 @@ export default function Overview({ canManage }) {
       </div>
 
       <div className="stats">
-        <Stat featured title="Проблемы сейчас" value={open.length} to="/problems"
+        <Stat featured state={crit ? 'crit' : open.length ? 'warn' : ''} title="Проблемы сейчас" value={open.length} to="/problems"
           sub={open.length ? `${crit} ${plural(crit, 'авария', 'аварии', 'аварий')} · ${warn} ${plural(warn, 'предупреждение', 'предупреждения', 'предупреждений')}` : 'аварий и предупреждений нет'} />
         <Stat title="Нет связи" value={offline} tone={offline ? 'bad' : ''} onClick={() => showDevices('now')}
           sub={offline ? 'устройства без связи' : 'все устройства отвечают'} />
-        <Stat title="На связи" value={<>{online}<small> из {active}</small></>} onClick={() => showDevices('all')}
+        <Stat state={online ? 'ok' : ''} title="На связи" value={<>{online}<small> из {active}</small></>} onClick={() => showDevices('all')}
           sub={stopped ? `ещё ${stopped} ${plural(stopped, 'машина выключена', 'машины выключены', 'машин выключено')}` : 'выключенных машин нет'} />
         <Stat title="Доступность за 30 дней" value={young ? <span className="few">мало данных</span> : pctText(avg)} tone={pctTone(avg)} onClick={() => showDevices('past')}
           sub={young ? 'процент появится через сутки наблюдения' : badDays ? `${badDays} ${plural(badDays, 'день', 'дня', 'дней')} с простоем хотя бы одного устройства` : 'ни одного дня с простоем'}>

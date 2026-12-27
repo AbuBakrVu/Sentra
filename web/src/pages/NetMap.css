@@ -42,7 +42,7 @@
 .nm-days { display: flex; gap: 6px; }
 .nm-days button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 .nm-days button:hover { border-color: var(--ink-2); }
-.nm-days button.on { background: var(--night); border-color: var(--night); color: #fff; }
+.nm-days button.on { background: var(--night); border-color: var(--night); color: var(--on-night); }
 .nm-add { display: grid; gap: 10px; }
 .nm-add p { margin: 0; }
 .nm-add input { width: 170px; }
@@ -83,7 +83,7 @@
 .nm-node:focus-visible .nm-tile { stroke: var(--focus); stroke-width: 3; }
 .nm-tile { fill: var(--map-tile); stroke: var(--map-tile-line); stroke-width: 1.4; }
 .nm-node:hover .nm-tile { stroke: var(--accent); }
-.nm-node.t-router, .nm-node.t-firewall, .nm-node.t-switch { color: #fff; }
+.nm-node.t-router, .nm-node.t-firewall, .nm-node.t-switch { color: var(--on-night); }
 .nm-node.t-router .nm-tile, .nm-node.t-firewall .nm-tile, .nm-node.t-switch .nm-tile { fill: var(--night); stroke: var(--night); }
 .nm-node.t-hypervisor, .nm-node.t-server, .nm-node.t-ap, .nm-node.t-nas { color: var(--accent); }
 .nm-node.t-hypervisor .nm-tile, .nm-node.t-server .nm-tile, .nm-node.t-ap .nm-tile, .nm-node.t-nas .nm-tile { fill: var(--brand-bg); stroke: var(--map-brand-line); }
