@@ -1,0 +1,117 @@
+// Раскладка карты: дерево от шлюза вниз. Конечные устройства стоят под своим
+// коммутатором блоком в несколько рядов, ветки с другими коммутаторами — по бокам от него.
+
+export const CELL_W = 124
+export const CELL_H = 122
+const GUTTER = 28 // проход для вертикальной линии посередине блока
+const GAP = 34
+
+const rank = { firewall: 6, router: 5, net: 4, switch: 3, hub: 2, ap: 1 }
+
+export function buildTree(nodes, links) {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const adj = new Map(nodes.map((n) => [n.id, []]))
+  for (const l of links) {
+    if (!byId.has(l.a) || !byId.has(l.b)) continue
+    adj.get(l.a).push(l.b)
+    adj.get(l.b).push(l.a)
+  }
+  const weight = (n) => (rank[n.type] || 0) * 1000 + adj.get(n.id).length
+  const order = [...nodes].sort((a, b) => weight(b) - weight(a))
+  const parent = new Map()
+  const children = new Map(nodes.map((n) => [n.id, []]))
+  const roots = []
+  for (const r of order) {
+    if (parent.has(r.id)) continue
+    parent.set(r.id, null)
+    roots.push(r.id)
+    for (let q = [r.id]; q.length;) {
+      const id = q.shift()
+      for (const x of adj.get(id)) {
+        if (parent.has(x)) continue
+        parent.set(x, id)
+        children.get(id).push(x)
+        q.push(x)
+      }
+    }
+  }
+  return { roots, parent, children, byId }
+}
+
+const ipKey = (n) => (n.ip || '').split('.').map((x) => x.padStart(3, '0')).join('.') + n.name
+
+// Пробуем блоки разной ширины и берём раскладку, которая крупнее всего
+// помещается в окно с таким соотношением сторон.
+export function autoLayout(nodes, links, aspect = 1.8) {
+  const tree = buildTree(nodes, links)
+  let best = null
+  for (const maxHalf of [1, 2, 3, 4, 6]) {
+    const pos = arrange(tree, maxHalf)
+    const p = Object.values(pos)
+    if (!p.length) return pos
+    const w = Math.max(...p.map((v) => v.x)) - Math.min(...p.map((v) => v.x)) + CELL_W
+    const h = Math.max(...p.map((v) => v.y)) - Math.min(...p.map((v) => v.y)) + CELL_H
+    const scale = Math.min(aspect / w, 1 / h)
+    if (!best || scale > best.scale * 1.02) best = { pos, scale }
+  }
+  return best.pos
+}
+
+function arrange({ roots, children, byId }, maxHalf) {
+  const pos = {}
+
+  // Возвращает ширину влево и вправо от оси узла и записывает смещения.
+  function place(id) {
+    const kids = children.get(id).map((k) => byId.get(k)).sort((a, b) => ipKey(a).localeCompare(ipKey(b)))
+    const leaves = kids.filter((k) => children.get(k.id).length === 0)
+    const branches = kids.filter((k) => children.get(k.id).length > 0).map((k) => ({ id: k.id, ...place(k.id) }))
+    const items = [{ id, x: 0, y: 0 }]
+    let left = CELL_W / 2
+    let right = CELL_W / 2
+    if (leaves.length === 1) {
+      items.push({ id: leaves[0].id, x: 0, y: CELL_H })
+    } else if (leaves.length > 1) {
+      const half = Math.min(maxHalf, Math.max(1, Math.ceil(Math.sqrt(leaves.length * 1.5) / 2)))
+      const cols = half * 2
+      leaves.forEach((k, i) => {
+        const row = Math.floor(i / cols)
+        const inRow = Math.min(cols, leaves.length - row * cols)
+        const c = i % cols
+        // неполный ряд ставим по центру, но ось оставляем свободной
+        const l = Math.ceil(inRow / 2)
+        const x = c < l ? -(l - c - 0.5) * CELL_W - GUTTER / 2 : (c - l + 0.5) * CELL_W + GUTTER / 2
+        items.push({ id: k.id, x, y: (row + 1) * CELL_H })
+      })
+      const used = Math.min(half, Math.ceil(leaves.length / 2))
+      left = right = used * CELL_W + GUTTER / 2
+    }
+    const shift = (b, dx) => { for (const i of b.items) items.push({ id: i.id, x: i.x + dx, y: i.y + CELL_H }) }
+    if (leaves.length === 0 && branches.length) {
+      // ветки в ряд, узел — посередине между крайними
+      const at = []
+      let x = 0
+      for (const b of branches) { at.push(x + b.left); x += b.left + b.right + GAP }
+      const axis = (at[0] + at[at.length - 1]) / 2
+      branches.forEach((b, i) => shift(b, at[i] - axis))
+      return { left: Math.max(axis, CELL_W / 2), right: Math.max(x - GAP - axis, CELL_W / 2), items }
+    }
+    branches.forEach((b, i) => {
+      if (i % 2 === 0) {
+        shift(b, right + GAP + b.left)
+        right += GAP + b.left + b.right
+      } else {
+        shift(b, -(left + GAP + b.right))
+        left += GAP + b.left + b.right
+      }
+    })
+    return { left: Math.max(left, CELL_W / 2), right: Math.max(right, CELL_W / 2), items }
+  }
+
+  let x = 0
+  for (const r of roots) {
+    const t = place(r)
+    for (const i of t.items) pos[i.id] = { x: x + t.left + i.x, y: i.y }
+    x += t.left + t.right + GAP * 2
+  }
+  return pos
+}

@@ -48,6 +48,7 @@ type Server struct {
 	eng        *Engine
 	inet       *inetPoller
 	guest      *guestPoller
+	netmap     *netmapper
 }
 
 const offlineAfter = 3 * time.Minute
@@ -76,7 +77,7 @@ func New(cfg Config, web fs.FS) (*Server, *tls.Certificate, error) {
 		os.WriteFile(pf, []byte(pw+"\n"), 0o600)
 		log.Printf("Создан администратор: логин admin, пароль %s (сохранён в %s). Смените его после входа.", pw, pf)
 	}
-	s := &Server{cfg: cfg, st: st, vm: NewVM(cfg.VMURL), pin: pin, web: web, loginFails: map[string][]time.Time{}, pve: newPVEPoller(), vmw: newVMWPoller(), snmp: newSNMPPoller(), eng: NewEngine(st), inet: newInetPoller(), guest: newGuestPoller()}
+	s := &Server{cfg: cfg, st: st, vm: NewVM(cfg.VMURL), pin: pin, web: web, loginFails: map[string][]time.Time{}, pve: newPVEPoller(), vmw: newVMWPoller(), snmp: newSNMPPoller(), eng: NewEngine(st), inet: newInetPoller(), guest: newGuestPoller(), netmap: newNetmapper()}
 	return s, &cert, nil
 }
 
@@ -128,6 +129,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/inet/wan", s.auth(s.getWAN))
 	m.HandleFunc("GET /api/inet/outages", s.auth(s.inetOutages))
 	m.HandleFunc("GET /api/inet/report.csv", s.auth(s.inetReport))
+	m.HandleFunc("GET /api/netmap", s.auth(s.getNetmap))
+	m.HandleFunc("POST /api/netmap/scan", s.admin(s.startNetmap))
+	m.HandleFunc("DELETE /api/netmap/scan", s.admin(s.stopNetmap))
+	m.HandleFunc("PATCH /api/netmap/nodes", s.admin(s.patchNetmap))
+	m.HandleFunc("DELETE /api/netmap/layout", s.admin(s.resetNetmapLayout))
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": s.cfg.Version})
 	})
