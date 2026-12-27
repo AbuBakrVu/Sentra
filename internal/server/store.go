@@ -146,6 +146,15 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('users') WHERE name='last_login'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := db.Exec(`ALTER TABLE users ADD COLUMN last_login INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
 	_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS hosts_ext ON hosts(source_id, ext_id) WHERE source_id != ''`)
 	return err
 }

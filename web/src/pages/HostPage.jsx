@@ -15,7 +15,7 @@ import { SizePicker } from '../scale.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
 
-export default function HostPage({ id, canManage }) {
+export default function HostPage({ id, canManage, canAck }) {
   const [h, setH] = useState(null)
   const [error, setError] = useState(null)
   const [range, setRange] = useState(() => sessionStorage.getItem('sentra.range') || '1h')
@@ -231,7 +231,7 @@ export default function HostPage({ id, canManage }) {
       {history.length > 0 && (
         <section className="host-probs" aria-labelledby="hp-h">
           <h2 id="hp-h">Проблемы за 30 дней</h2>
-          <ProblemRows list={history.slice(0, 10)} showHost={false} onChange={canManage ? reload : undefined} />
+          <ProblemRows list={history.slice(0, 10)} showHost={false} onChange={canAck ? reload : undefined} />
           {history.length > 10 && <p className="muted small"><Link to="/problems">Все проблемы</Link></p>}
         </section>
       )}

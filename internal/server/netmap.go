@@ -20,7 +20,7 @@ import (
 	"sentra/internal/snmp"
 )
 
-// Карта сети: сканирование запускает администратор, готовая карта, раскладка
+// Карта сети: сканирование запускает инженер или администратор, готовая карта, раскладка
 // и правки хранятся в settings.
 
 const (
@@ -91,7 +91,7 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 	if next := s.netmapNext(); next > 0 && cfg.Schedule.Mode != "" {
 		out["next"] = next
 	}
-	if u.Role == "admin" {
+	if u.can(roleEngineer) {
 		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != "",
 			"schedule": cfg.Schedule, "server_time": time.Now().Format("2006-01-02T15:04")}
 		if hosts, err := s.st.Hosts(); err == nil {

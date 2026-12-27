@@ -46,7 +46,7 @@ func TestCreateMonitoringUser(t *testing.T) {
 		return nil
 	}
 	admin := login(`{"login":"admin","password":"fixture-admin-password"}`, "admin", "admin")
-	const create = `{"login":" noc.viewer ","password":"fixture-viewer-password","role":"admin"}`
+	const create = `{"login":" noc.viewer ","password":"fixture-viewer-password"}`
 	request(http.MethodPost, "/api/users", create, nil, http.StatusUnauthorized)
 	request(http.MethodPost, "/api/users", `{"login":"noc","password":"short"}`, admin, http.StatusBadRequest)
 	created := request(http.MethodPost, "/api/users", create, admin, http.StatusCreated)

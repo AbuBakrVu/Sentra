@@ -79,7 +79,7 @@ export function ProblemRows({ list, showHost = true, onChange }) {
   )
 }
 
-export default function Problems({ canManage }) {
+export default function Problems({ canAck }) {
   const [tab, setTab] = useState('open')
   const [list, setList] = useState(null)
   const [error, setError] = useState(null)
@@ -113,7 +113,7 @@ export default function Problems({ canManage }) {
       {error && <p className="banner critical">{error}</p>}
       {!list ? <p className="muted">Загружаем…</p>
         : list.length === 0 ? <p className="muted">{tab === 'open' ? 'Открытых проблем нет.' : 'За 30 дней проблем не было.'}</p>
-          : <ProblemRows list={list} onChange={canManage ? () => setTick((n) => n + 1) : undefined} />}
+          : <ProblemRows list={list} onChange={canAck ? () => setTick((n) => n + 1) : undefined} />}
     </>
   )
 }
