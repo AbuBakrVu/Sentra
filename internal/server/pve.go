@@ -44,6 +44,7 @@ func (s *Server) StartPollers(ctx context.Context) {
 	s.startVMW(ctx)
 	s.startSNMP(ctx)
 	go s.pollPing(ctx)
+	go s.scheduleNetmap(ctx)
 	go s.pollServices(ctx)
 	s.startPBS(ctx)
 	go func() {

@@ -31,9 +31,10 @@ const (
 )
 
 type netmapConfig struct {
-	Networks  []string `json:"networks"`
-	Community string   `json:"community"`
-	UseSaved  bool     `json:"use_saved"`
+	Networks  []string       `json:"networks"`
+	Community string         `json:"community"`
+	UseSaved  bool           `json:"use_saved"`
+	Schedule  netmapSchedule `json:"auto"`
 }
 
 // nodeEdit — правки человека поверх результатов сканирования.
@@ -57,7 +58,8 @@ type netmapper struct {
 	mu     sync.Mutex
 	state  netmapScan
 	cancel context.CancelFunc
-	edits  sync.Mutex
+	edits  sync.Mutex // правки и сама карта
+	sched  sync.Mutex // расписание
 	scan   func(context.Context, netmap.Config, netmap.Progress) ([]*netmap.Device, error)
 }
 
@@ -85,9 +87,13 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 	if raw := s.st.Setting(netmapDataKey); raw != "" {
 		out["map"] = json.RawMessage(raw)
 	}
+	cfg := s.netmapConfig()
+	if next := s.netmapNext(); next > 0 && cfg.Schedule.Mode != "" {
+		out["next"] = next
+	}
 	if u.Role == "admin" {
-		cfg := s.netmapConfig()
-		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != ""}
+		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != "",
+			"schedule": cfg.Schedule, "server_time": time.Now().Format("2006-01-02T15:04")}
 		if hosts, err := s.st.Hosts(); err == nil {
 			host, _, err := net.SplitHostPort(r.Host)
 			if err != nil {
@@ -114,6 +120,8 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	s.netmap.sched.Lock()
+	defer s.netmap.sched.Unlock()
 	cfg := s.netmapConfig()
 	cfg.UseSaved, cfg.Networks = in.UseSaved, nil
 	for _, p := range nets {
@@ -126,10 +134,34 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 			return
 		}
 	}
-	hosts, err := s.st.Hosts()
-	if err != nil {
+	switch err := s.beginNetmap(cfg, nets); {
+	case errors.Is(err, errNetmapBusy):
+		httpErr(w, 409, err.Error())
+		return
+	case err != nil:
 		httpErr(w, 500, err.Error())
 		return
+	}
+	s.saveNetmapConfig(cfg)
+	writeJSON(w, 202, map[string]bool{"ok": true})
+}
+
+func (s *Server) saveNetmapConfig(cfg netmapConfig) error {
+	raw, _ := json.Marshal(cfg)
+	err := s.st.SetSetting(netmapConfigKey, string(raw))
+	if err != nil {
+		log.Printf("карта сети: настройки не сохранены: %v", err)
+	}
+	return err
+}
+
+var errNetmapBusy = errors.New("Сканирование уже идёт")
+
+// beginNetmap запускает сканирование в фоне.
+func (s *Server) beginNetmap(cfg netmapConfig, nets []netip.Prefix) error {
+	hosts, err := s.st.Hosts()
+	if err != nil {
+		return err
 	}
 	known := s.netmapKnown(hosts)
 	scan := netmap.Config{Networks: nets, Known: known}
@@ -148,18 +180,13 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 	m.mu.Lock()
 	if m.state.Running {
 		m.mu.Unlock()
-		httpErr(w, 409, "Сканирование уже идёт")
-		return
+		return errNetmapBusy
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), netmapTimeout)
 	m.cancel = cancel
 	m.state = netmapScan{Running: true, Stage: "ping", Started: time.Now().Unix()}
 	m.mu.Unlock()
 
-	raw, _ := json.Marshal(cfg)
-	if err := s.st.SetSetting(netmapConfigKey, string(raw)); err != nil {
-		log.Printf("карта сети: настройки не сохранены: %v", err)
-	}
 	go func() {
 		defer cancel()
 		err := s.runNetmap(ctx, scan)
@@ -176,7 +203,7 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 			m.state.Error = "Сканирование не завершилось: " + err.Error()
 		}
 	}()
-	writeJSON(w, 202, map[string]bool{"ok": true})
+	return nil
 }
 
 func (s *Server) stopNetmap(w http.ResponseWriter, _ *http.Request, _ *User) {
@@ -209,24 +236,44 @@ func (s *Server) runNetmap(ctx context.Context, cfg netmap.Config) error {
 	m := netmap.Build(cfg.Networks, devices, cfg.Known)
 	m.Scanned = started.Unix()
 
-	// помним, когда устройство впервые появилось на карте
-	var old netmap.Map
-	json.Unmarshal([]byte(s.st.Setting(netmapDataKey)), &old)
-	first := map[string]int64{}
-	for _, n := range old.Nodes {
-		first[n.ID] = n.First
-	}
-	for _, n := range m.Nodes {
-		if n.First = first[n.ID]; n.First == 0 {
-			n.First = m.Scanned
-		}
-	}
+	s.netmap.edits.Lock()
+	defer s.netmap.edits.Unlock()
+	netmap.Merge(s.netmapData(), m)
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
 	log.Printf("карта сети: точек %d, связей %d, за %s", len(m.Nodes), len(m.Links), time.Since(started).Round(time.Second))
 	return s.st.SetSetting(netmapDataKey, string(raw))
+}
+
+func (s *Server) netmapData() *netmap.Map {
+	m := &netmap.Map{}
+	json.Unmarshal([]byte(s.st.Setting(netmapDataKey)), m)
+	return m
+}
+
+// removeNetmapNode убирает с карты устройство, которое больше не отвечает.
+func (s *Server) removeNetmapNode(w http.ResponseWriter, r *http.Request, _ *User) {
+	s.netmap.edits.Lock()
+	defer s.netmap.edits.Unlock()
+	id := r.PathValue("id")
+	m := s.netmapData()
+	i := slices.IndexFunc(m.Nodes, func(n *netmap.Node) bool { return n.ID == id })
+	if i < 0 || m.Nodes[i].State != "gone" {
+		httpErr(w, 404, "Убрать можно только устройство с отметкой «не найдено»")
+		return
+	}
+	m.Remove(id)
+	raw, err := json.Marshal(m)
+	if err == nil {
+		err = s.st.SetSetting(netmapDataKey, string(raw))
+	}
+	if err != nil {
+		httpErr(w, 500, "Не удалось сохранить карту")
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // patchNetmap сохраняет положение, название и тип устройств на карте.
@@ -236,8 +283,7 @@ func (s *Server) patchNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 		httpErr(w, 400, "Не удалось разобрать изменения")
 		return
 	}
-	var m netmap.Map
-	json.Unmarshal([]byte(s.st.Setting(netmapDataKey)), &m)
+	m := s.netmapData()
 	exists := map[string]bool{}
 	for _, n := range m.Nodes {
 		exists[n.ID] = true

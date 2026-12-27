@@ -26,8 +26,11 @@ import (
 	"sentra/internal/snmp"
 )
 
-// MaxAddrs — предел адресов за одно сканирование (сеть /20).
-const MaxAddrs = 4096
+const (
+	// MaxAddrs — предел адресов за одно сканирование: 64 сети /24.
+	MaxAddrs = 16384
+	minBits  = 20 // самая крупная сеть
+)
 
 // Known — устройство, которое Sentra уже наблюдает.
 type Known struct {
@@ -92,7 +95,7 @@ func ParseNetworks(in []string) ([]netip.Prefix, error) {
 			continue
 		}
 		seen[p] = true
-		if p.Bits() < 20 {
+		if TooBig(p) {
 			return nil, fmt.Errorf("«%s»: слишком большая сеть, самая крупная — /20", raw)
 		}
 		total += 1 << (32 - p.Bits())
