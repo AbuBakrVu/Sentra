@@ -72,7 +72,7 @@ func TestRoleMatrix(t *testing.T) {
 			"GET /api/vmware", "POST /api/vmware", "DELETE /api/vmware/x", "POST /api/vmware/x/trust", "GET /api/snmp", "POST /api/snmp",
 			"PUT /api/snmp/x", "DELETE /api/snmp/x", "POST /api/ip", "POST /api/services", "GET /api/pbs", "POST /api/pbs", "PUT /api/inet",
 			"POST /api/netmap/scan", "DELETE /api/netmap/scan", "PUT /api/netmap/schedule", "POST /api/netmap/networks",
-			"DELETE /api/netmap/nodes/x", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll"},
+			"DELETE /api/netmap/nodes/x", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll"},
 		roleAdmin: {"GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999"},
 	}
 	for need, list := range routes {

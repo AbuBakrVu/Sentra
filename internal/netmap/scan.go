@@ -47,6 +47,7 @@ type Device struct {
 	Alive    bool // отвечает на ping или TCP
 	RTT      float64
 	Name     string
+	NameFrom string // откуда имя: netbios, smb, rdp, dns, mdns, cert, web
 	MAC      string
 	Ports    []int
 	HasSNMP  bool
@@ -57,13 +58,15 @@ type Config struct {
 	Networks []netip.Prefix
 	Auths    []snmp.Auth // доступы, которые пробуем на всех адресах
 	Known    []Known
+	Extra    []string // адреса, добавленные вручную
+	DNS      string   // свой сервер DNS для имён, необязательно
 }
 
 // Progress вызывается по ходу работы: этап, сделано, всего.
 type Progress func(stage string, done, total int)
 
 // порты, по которым понятно назначение устройства
-var ports = []int{22, 80, 443, 445, 3389, 1433, 1541, 5432, 8006, 8007, 8291, 9100, 554, 5060, 902}
+var ports = []int{22, 80, 443, 445, 3389, 1433, 1541, 5432, 8006, 8007, 8291, 9100, 554, 5060, 902, 53}
 
 // ParseNetworks разбирает список сетей и отдельных адресов. Только частные
 // диапазоны: сканировать чужие сети Sentra не должна.
@@ -163,6 +166,11 @@ func each[T any](ctx context.Context, list []T, limit int, f func(T), tick func(
 // Scan проверяет сети. Возвращает найденные устройства, по одному на адрес.
 func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error) {
 	targets := addrs(cfg.Networks)
+	for _, ip := range cfg.Extra {
+		if !slices.Contains(targets, ip) {
+			targets = append(targets, ip)
+		}
+	}
 	inScope := map[string]bool{}
 	for _, a := range targets {
 		inScope[a] = true
@@ -227,14 +235,9 @@ func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error)
 	list := sorted(found)
 	each(ctx, list, 32, func(d *Device) {
 		d.Ports = slices.DeleteFunc(openPorts(ctx, d.IP, ports), func(p int) bool { return fake[p] })
-		d.Name = ptr(ctx, d.IP)
-		if name, mac := netbios(ctx, d.IP); name != "" || mac != "" {
-			d.MAC = mac
-			if name != "" {
-				d.Name = name
-			}
-		}
 	}, step("identify", len(list)))
+	dns := dnsServers(list, cfg.DNS)
+	each(ctx, list, 48, func(d *Device) { identify(ctx, d, dns) }, step("names", len(list)))
 
 	each(ctx, list, 24, func(d *Device) {
 		type try struct {
@@ -245,7 +248,11 @@ func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error)
 		if k, ok := known[d.IP]; ok {
 			tries = append(tries, try{k.SNMPAddr, *k.SNMP})
 		}
-		for _, a := range cfg.Auths {
+		auths := cfg.Auths
+		if a, err := netip.ParseAddr(d.IP); err != nil || !Internal(a) {
+			auths = nil // общий доступ SNMP наружу не отправляем
+		}
+		for _, a := range auths {
 			tries = append(tries, try{net.JoinHostPort(d.IP, "161"), a})
 		}
 		for _, t := range tries {
@@ -285,6 +292,11 @@ func Scan(ctx context.Context, cfg Config, progress Progress) ([]*Device, error)
 	for ip, mac := range arpOnly {
 		found[ip] = &Device{IP: ip, MAC: mac}
 	}
+	var silent []*Device
+	for ip := range arpOnly {
+		silent = append(silent, found[ip])
+	}
+	each(ctx, silent, 48, func(d *Device) { identify(ctx, d, dns) }, func(int) {})
 	out := list[:0]
 	for _, d := range sorted(found) {
 		if d.Alive || d.MAC != "" {
@@ -352,16 +364,6 @@ func openPorts(ctx context.Context, ip string, list []int) []int {
 	wg.Wait()
 	sort.Ints(out)
 	return out
-}
-
-func ptr(ctx context.Context, ip string) string {
-	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer cancel()
-	names, err := net.DefaultResolver.LookupAddr(ctx, ip)
-	if err != nil || len(names) == 0 {
-		return ""
-	}
-	return strings.TrimSuffix(names[0], ".")
 }
 
 // netbios спрашивает имя у Windows и Samba (UDP 137, node status).

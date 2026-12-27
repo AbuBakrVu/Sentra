@@ -16,7 +16,7 @@ export function buildTree(nodes, links) {
     adj.get(l.a).push(l.b)
     adj.get(l.b).push(l.a)
   }
-  const weight = (n) => (rank[n.type] || 0) * 1000 + adj.get(n.id).length
+  const weight = (n) => (n.top ? 1e6 : 0) + (rank[n.type] || 0) * 1000 + adj.get(n.id).length
   const order = [...nodes].sort((a, b) => weight(b) - weight(a))
   const parent = new Map()
   const children = new Map(nodes.map((n) => [n.id, []]))
@@ -36,6 +36,33 @@ export function buildTree(nodes, links) {
     }
   }
   return { roots, parent, children, byId }
+}
+
+// Подключения, заданные человеком, поверх найденных сканированием. Устройство
+// отцепляется от прежнего места вместе со всем, что стоит под ним.
+export function applyManual(nodes, links, edits) {
+  const have = new Set(nodes.map((n) => n.id))
+  let out = links
+  for (const [id, e] of Object.entries(edits)) {
+    if (!e.parent || !have.has(id) || !have.has(e.parent)) continue
+    const { children } = buildTree(nodes, out)
+    if (subtree(children, id).has(e.parent)) continue // новое место стоит ниже самого устройства
+    const kids = new Set(children.get(id))
+    out = out.filter((l) => !((l.a === id && !kids.has(l.b)) || (l.b === id && !kids.has(l.a))))
+    out.push({ a: e.parent, b: id, a_ports: e.port ? [e.port] : undefined, kind: 'direct', via: 'manual' })
+  }
+  if (out === links) return { nodes, links }
+  // условные узлы, за которыми никого не осталось
+  const degree = {}
+  for (const l of out) { degree[l.a] = (degree[l.a] || 0) + 1; degree[l.b] = (degree[l.b] || 0) + 1 }
+  const empty = new Set(nodes.filter((n) => (n.type === 'hub' || n.type === 'net') && !(degree[n.id] > 1)).map((n) => n.id))
+  return { nodes: nodes.filter((n) => !empty.has(n.id)), links: out.filter((l) => !empty.has(l.a) && !empty.has(l.b)) }
+}
+
+export function subtree(children, id) {
+  const out = new Set([id])
+  for (const x of out) for (const k of children.get(x) || []) out.add(k)
+  return out
 }
 
 const ipKey = (n) => (n.ip || '').split('.').map((x) => x.padStart(3, '0')).join('.') + n.name

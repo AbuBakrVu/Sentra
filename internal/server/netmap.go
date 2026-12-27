@@ -34,6 +34,7 @@ type netmapConfig struct {
 	Networks  []string       `json:"networks"`
 	Community string         `json:"community"`
 	UseSaved  bool           `json:"use_saved"`
+	DNS       string         `json:"dns,omitempty"`
 	Schedule  netmapSchedule `json:"auto"`
 }
 
@@ -43,6 +44,10 @@ type nodeEdit struct {
 	Y    *float64 `json:"y,omitempty"`
 	Name string   `json:"name,omitempty"`
 	Type string   `json:"type,omitempty"`
+	// подключение, заданное вручную: к какому устройству и в какой порт
+	Parent string `json:"parent,omitempty"`
+	Port   string `json:"port,omitempty"`
+	Top    bool   `json:"top,omitempty"` // поставить во главе карты
 }
 
 type netmapScan struct {
@@ -92,7 +97,7 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 		out["next"] = next
 	}
 	if u.can(roleEngineer) {
-		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != "",
+		out["config"] = map[string]any{"networks": cfg.Networks, "use_saved": cfg.UseSaved, "has_community": cfg.Community != "", "dns": cfg.DNS,
 			"schedule": cfg.Schedule, "server_time": time.Now().Format("2006-01-02T15:04")}
 		if hosts, err := s.st.Hosts(); err == nil {
 			host, _, err := net.SplitHostPort(r.Host)
@@ -110,6 +115,7 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 		Networks  []string `json:"networks"`
 		Community *string  `json:"community"` // нет поля — оставить сохранённый
 		UseSaved  bool     `json:"use_saved"`
+		DNS       string   `json:"dns"`
 	}
 	if err := readJSON(r, &in, 16<<10); err != nil {
 		httpErr(w, 400, "Проверьте список сетей")
@@ -123,7 +129,11 @@ func (s *Server) startNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 	s.netmap.sched.Lock()
 	defer s.netmap.sched.Unlock()
 	cfg := s.netmapConfig()
-	cfg.UseSaved, cfg.Networks = in.UseSaved, nil
+	cfg.UseSaved, cfg.Networks, cfg.DNS = in.UseSaved, nil, strings.TrimSpace(in.DNS)
+	if a, err := netip.ParseAddr(cfg.DNS); cfg.DNS != "" && (err != nil || !a.Is4()) {
+		httpErr(w, 400, "Укажите IPv4-адрес сервера DNS или оставьте поле пустым")
+		return
+	}
 	for _, p := range nets {
 		cfg.Networks = append(cfg.Networks, p.String())
 	}
@@ -157,14 +167,13 @@ func (s *Server) saveNetmapConfig(cfg netmapConfig) error {
 
 var errNetmapBusy = errors.New("Сканирование уже идёт")
 
-// beginNetmap запускает сканирование в фоне.
-func (s *Server) beginNetmap(cfg netmapConfig, nets []netip.Prefix) error {
+func (s *Server) netmapScanConfig(cfg netmapConfig) (netmap.Config, error) {
 	hosts, err := s.st.Hosts()
 	if err != nil {
-		return err
+		return netmap.Config{}, err
 	}
 	known := s.netmapKnown(hosts)
-	scan := netmap.Config{Networks: nets, Known: known}
+	scan := netmap.Config{Known: known, DNS: cfg.DNS}
 	if cfg.Community != "" {
 		scan.Auths = append(scan.Auths, snmp.Auth{Version: "2c", Community: cfg.Community})
 	}
@@ -175,6 +184,16 @@ func (s *Server) beginNetmap(cfg netmapConfig, nets []netip.Prefix) error {
 			}
 		}
 	}
+	return scan, nil
+}
+
+// beginNetmap запускает сканирование в фоне.
+func (s *Server) beginNetmap(cfg netmapConfig, nets []netip.Prefix) error {
+	scan, err := s.netmapScanConfig(cfg)
+	if err != nil {
+		return err
+	}
+	scan.Networks, scan.Extra = nets, s.netmapManual()
 
 	m := s.netmap
 	m.mu.Lock()
@@ -239,6 +258,7 @@ func (s *Server) runNetmap(ctx context.Context, cfg netmap.Config) error {
 	s.netmap.edits.Lock()
 	defer s.netmap.edits.Unlock()
 	netmap.Merge(s.netmapData(), m)
+	m.KeepManual(s.netmapManual())
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -260,8 +280,15 @@ func (s *Server) removeNetmapNode(w http.ResponseWriter, r *http.Request, _ *Use
 	id := r.PathValue("id")
 	m := s.netmapData()
 	i := slices.IndexFunc(m.Nodes, func(n *netmap.Node) bool { return n.ID == id })
-	if i < 0 || m.Nodes[i].State != "gone" {
-		httpErr(w, 404, "Убрать можно только устройство с отметкой «не найдено»")
+	if i < 0 || m.Nodes[i].State != "gone" && !m.Nodes[i].Manual {
+		httpErr(w, 404, "Убрать можно устройство, добавленное вручную или с отметкой «не найдено»")
+		return
+	}
+	gone := m.Nodes[i]
+	if err := s.setNetmapManual(slices.DeleteFunc(s.netmapManual(), func(ip string) bool {
+		return ip == gone.IP || slices.Contains(gone.IPs, ip)
+	})); err != nil {
+		httpErr(w, 500, "Не удалось сохранить карту")
 		return
 	}
 	m.Remove(id)
@@ -311,7 +338,14 @@ func (s *Server) patchNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 			httpErr(w, 400, "Не удалось разобрать изменения")
 			return
 		}
-		e.Name = strings.TrimSpace(e.Name)
+		e.Name, e.Port = strings.TrimSpace(e.Name), strings.TrimSpace(e.Port)
+		if e.Parent == id || len(e.Parent) > 200 || len([]rune(e.Port)) > 40 {
+			httpErr(w, 400, "Проверьте, к чему подключено устройство")
+			return
+		}
+		if e.Parent == "" {
+			e.Port = ""
+		}
 		in[id] = e
 	}
 	s.netmap.edits.Lock()

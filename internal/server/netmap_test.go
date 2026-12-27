@@ -98,6 +98,41 @@ func TestNetmap(t *testing.T) {
 	do(s.findNetworks, "POST", `{}`, 400, admin)
 	do(s.findNetworks, "POST", `{"addr":"8.8.8.8"}`, 400, admin)
 
+	// устройство, добавленное вручную
+	scan := s.netmap.scan
+	s.netmap.scan = func(_ context.Context, c netmap.Config, _ netmap.Progress) ([]*netmap.Device, error) {
+		if c.Extra[0] == "10.9.9.9" {
+			return []*netmap.Device{{IP: "10.9.9.9", Alive: true, Name: "filial"}}, nil
+		}
+		return nil, nil
+	}
+	for _, bad := range []string{"", "abc", "127.0.0.1", "224.0.0.1", "10.0.0.0/24"} {
+		do(s.probeNetmapDevice, "POST", `{"ip":"`+bad+`","add":true}`, 400, admin)
+	}
+	do(s.probeNetmapDevice, "POST", `{"ip":"10.9.9.9"}`, 404, admin)
+	if b := do(s.probeNetmapDevice, "POST", `{"ip":"10.9.9.9","add":true}`, 200, admin); !strings.Contains(b, `"name":"filial"`) || !strings.Contains(b, `"alive":true`) {
+		t.Error(b)
+	}
+	do(s.probeNetmapDevice, "POST", `{"ip":"10.9.9.8","add":true}`, 200, admin)
+	do(s.patchNetmap, "PATCH", `{"10.9.9.9":{"parent":"10.9.9.9"}}`, 400, admin)
+	do(s.patchNetmap, "PATCH", `{"10.9.9.9":{"parent":"192.168.7.1","port":"ether5"}}`, 200, admin)
+	if b := do(s.resetNetmapLayout, "DELETE", "", 200, admin); !strings.Contains(b, "ether5") {
+		t.Errorf("сброс раскладки снял ручное подключение: %s", b)
+	}
+	s.netmap.scan = scan
+	do(s.startNetmap, "POST", `{"networks":["192.168.7.0/24"]}`, 202, admin)
+	wait()
+	if b := do(s.getNetmap, "GET", "", 200, admin); !strings.Contains(b, `"10.9.9.9"`) || !strings.Contains(b, `"10.9.9.8"`) {
+		t.Errorf("ручные устройства пропали после сканирования: %s", b)
+	}
+	req := httptest.NewRequest("DELETE", "/api/netmap/nodes/10.9.9.9", nil)
+	req.SetPathValue("id", "10.9.9.9")
+	res := httptest.NewRecorder()
+	s.removeNetmapNode(res, req, admin)
+	if res.Code != 200 || len(s.netmapManual()) != 1 {
+		t.Errorf("удаление: %d %v", res.Code, s.netmapManual())
+	}
+
 	// остановка сохраняет прежнюю карту
 	s.netmap.scan = func(ctx context.Context, _ netmap.Config, _ netmap.Progress) ([]*netmap.Device, error) {
 		<-ctx.Done()

@@ -21,6 +21,8 @@ type Node struct {
 	MAC      string   `json:"mac,omitempty"`
 	Descr    string   `json:"descr,omitempty"`
 	Ports    []int    `json:"ports,omitempty"`
+	NameFrom string   `json:"name_from,omitempty"`
+	Manual   bool     `json:"manual,omitempty"` // добавлено вручную
 	SNMP     bool     `json:"snmp,omitempty"`
 	State    string   `json:"state"` // up, silent (виден только соседям), gone (пропало), virtual
 	RTT      float64  `json:"rtt,omitempty"`
@@ -138,13 +140,13 @@ func (b *builder) addDevices(devices []*Device) {
 		if m := main[d.IP]; m != "" && m != d.IP {
 			continue
 		}
-		n := &Node{ID: d.IP, IP: d.IP, Name: d.Name, MAC: d.MAC, Ports: d.Ports, SNMP: d.HasSNMP, RTT: d.RTT, State: "up"}
+		n := &Node{ID: d.IP, IP: d.IP, Name: d.Name, NameFrom: d.NameFrom, MAC: d.MAC, Ports: d.Ports, SNMP: d.HasSNMP, RTT: d.RTT, State: "up"}
 		if !d.Alive {
 			n.State = "silent"
 		}
 		if t := d.Topology; t != nil {
 			if t.Name != "" {
-				n.Name = t.Name
+				n.Name, n.NameFrom = t.Name, "snmp"
 			}
 			n.Descr = clip(t.Descr, 200)
 			b.top[n.ID] = t
@@ -198,7 +200,7 @@ func (b *builder) applyKnown(known []Known) {
 			}
 			n.HostID = k.ID
 			if k.Name != "" && k.Name != ip {
-				n.Name = k.Name
+				n.Name, n.NameFrom = k.Name, "sentra"
 			}
 			switch k.Kind {
 			case "pve-node", "vmw-host":
@@ -279,7 +281,7 @@ func (b *builder) neighbors() {
 				if key == "" {
 					continue
 				}
-				n := &Node{ID: "nb:" + key, Name: nb.Name, IP: nb.IP, MAC: nb.MAC, Descr: clip(nb.Descr, 200), State: "silent"}
+				n := &Node{ID: "nb:" + key, Name: nb.Name, IP: nb.IP, MAC: nb.MAC, Descr: clip(nb.Descr, 200), State: "silent", NameFrom: nb.Proto}
 				n.Type = classify(n, nil)
 				to = b.add(n).ID
 				b.mac(nb.MAC, to)
@@ -292,7 +294,7 @@ func (b *builder) neighbors() {
 			} else if n := b.nodes[to]; b.top[to] == nil {
 				// соседу виднее, как он называется
 				if nb.Name != "" && (n.Name == "" || n.HostID == "" && n.Descr == "") {
-					n.Name = nb.Name
+					n.Name, n.NameFrom = nb.Name, nb.Proto
 				}
 				if n.Descr == "" {
 					n.Descr = clip(nb.Descr, 200)
@@ -541,7 +543,7 @@ func (b *builder) weakNeighbors() {
 			}
 			if n := b.nodes[to]; b.top[to] == nil {
 				if n.Name == "" {
-					n.Name = nb.Name
+					n.Name, n.NameFrom = nb.Name, nb.Proto
 				}
 				if n.Descr == "" {
 					n.Descr = clip(nb.Descr, 200)
@@ -730,6 +732,8 @@ func classify(n *Node, t *snmp.Topology) string {
 		return "phone"
 	case has(1433), has(1541), has(5432), has(8007), has(22):
 		return "server"
+	case has(53) && has(445):
+		return "server" // контроллер домена
 	case has(3389), has(445):
 		return "pc"
 	}

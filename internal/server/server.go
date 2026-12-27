@@ -137,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/netmap/scan", s.engineer(s.stopNetmap))
 	m.HandleFunc("PUT /api/netmap/schedule", s.engineer(s.putNetmapSchedule))
 	m.HandleFunc("POST /api/netmap/networks", s.engineer(s.findNetworks))
+	m.HandleFunc("POST /api/netmap/devices", s.engineer(s.probeNetmapDevice))
 	m.HandleFunc("DELETE /api/netmap/nodes/{id}", s.engineer(s.removeNetmapNode))
 	m.HandleFunc("PATCH /api/netmap/nodes", s.engineer(s.patchNetmap))
 	m.HandleFunc("DELETE /api/netmap/layout", s.engineer(s.resetNetmapLayout))
