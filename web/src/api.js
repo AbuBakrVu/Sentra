@@ -55,6 +55,7 @@ export const api = {
   inetOutages: (days = 30) => call('GET', `/api/inet/outages?days=${days}`),
   netmap: () => call('GET', '/api/netmap'),
   netmapScan: (body) => call('POST', '/api/netmap/scan', body),
+  netmapProbe: (ip, add) => call('POST', '/api/netmap/devices', { ip, add }),
   netmapSchedule: (body) => call('PUT', '/api/netmap/schedule', body),
   netmapNetworks: (addr, community) => call('POST', '/api/netmap/networks', { addr, community }),
   netmapRemove: (id) => call('DELETE', `/api/netmap/nodes/${encodeURIComponent(id)}`),

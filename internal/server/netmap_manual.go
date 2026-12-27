@@ -1,0 +1,116 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"sentra/internal/netmap"
+)
+
+// Устройства, которые человек добавил на карту сам. Их адреса проверяются при
+// каждом сканировании, даже если не входят в указанные сети.
+
+const (
+	netmapManualKey = "netmap_manual"
+	netmapManualMax = 500
+)
+
+func (s *Server) netmapManual() []string {
+	out := []string{}
+	json.Unmarshal([]byte(s.st.Setting(netmapManualKey)), &out)
+	return out
+}
+
+func (s *Server) setNetmapManual(ips []string) error {
+	raw, _ := json.Marshal(ips)
+	return s.st.SetSetting(netmapManualKey, string(raw))
+}
+
+// probeNetmapDevice проверяет один адрес. С add — ещё и оставляет его на карте
+// навсегда, без add — обновляет сведения об устройстве, которое на ней уже есть.
+func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *User) {
+	var in struct {
+		IP  string `json:"ip"`
+		Add bool   `json:"add"`
+	}
+	if err := readJSON(r, &in, 1024); err != nil {
+		httpErr(w, 400, "Проверьте адрес")
+		return
+	}
+	a, err := netip.ParseAddr(strings.TrimSpace(in.IP))
+	if err != nil || !a.Is4() || a.IsMulticast() || a.IsUnspecified() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.String() == "255.255.255.255" {
+		httpErr(w, 400, "Укажите IPv4-адрес одного устройства, например 192.168.1.10")
+		return
+	}
+	ip := a.String()
+	busy := func() bool {
+		s.netmap.mu.Lock()
+		defer s.netmap.mu.Unlock()
+		return s.netmap.state.Running
+	}
+	if busy() {
+		httpErr(w, 409, "Идёт сканирование сети. Дождитесь его окончания")
+		return
+	}
+	cfg, err := s.netmapScanConfig(s.netmapConfig())
+	if err != nil {
+		httpErr(w, 500, err.Error())
+		return
+	}
+	cfg.Extra = []string{ip}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	devices, err := s.netmap.scan(ctx, cfg, func(string, int, int) {})
+	if err != nil {
+		httpErr(w, 504, "Проверка адреса не завершилась, попробуйте ещё раз")
+		return
+	}
+
+	s.netmap.edits.Lock()
+	defer s.netmap.edits.Unlock()
+	if busy() { // сканирование запустили, пока мы проверяли адрес
+		httpErr(w, 409, "Идёт сканирование сети. Дождитесь его окончания")
+		return
+	}
+	m := s.netmapData()
+	if m.Scanned == 0 && len(m.Nodes) == 0 {
+		m = netmap.Build(nil, nil, nil)
+		m.Scanned = time.Now().Unix()
+	}
+	onMap := slices.ContainsFunc(m.Nodes, func(n *netmap.Node) bool { return n.IP == ip || slices.Contains(n.IPs, ip) })
+	if !in.Add && !onMap {
+		httpErr(w, 404, "Устройства уже нет на карте, обновите страницу")
+		return
+	}
+	n := m.Insert(ip, netmap.Build(nil, devices, cfg.Known))
+	if in.Add {
+		list := s.netmapManual()
+		if !slices.Contains(list, ip) {
+			if len(list) >= netmapManualMax {
+				httpErr(w, 400, "Вручную можно добавить не больше 500 устройств. Для остальных запустите сканирование сети")
+				return
+			}
+			if err := s.setNetmapManual(append(list, ip)); err != nil {
+				httpErr(w, 500, "Не удалось сохранить карту")
+				return
+			}
+		}
+		n.Manual = true
+	}
+	raw, err := json.Marshal(m)
+	if err == nil {
+		err = s.st.SetSetting(netmapDataKey, string(raw))
+	}
+	if err != nil {
+		log.Printf("карта сети: %v", err)
+		httpErr(w, 500, "Не удалось сохранить карту")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"id": n.ID, "name": n.Name, "existed": onMap, "alive": len(devices) > 0})
+}

@@ -74,10 +74,10 @@ func Merge(old, m *Map) {
 		}
 	}
 	for _, n := range old.Nodes {
-		if n.State == "virtual" || now[n.ID] != nil || ips[n.IP] || n.MAC != "" && nowMAC[n.MAC] || !within(n.IP, is) {
+		if n.State == "virtual" || now[n.ID] != nil || ips[n.IP] || n.MAC != "" && nowMAC[n.MAC] || !within(n.IP, is) && !n.Manual {
 			continue
 		}
-		if n.State == stGone && time.Duration(m.Scanned-n.Seen)*time.Second > KeepGone {
+		if n.State == stGone && !n.Manual && time.Duration(m.Scanned-n.Seen)*time.Second > KeepGone {
 			continue
 		}
 		restore(n)
