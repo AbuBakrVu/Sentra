@@ -20,7 +20,8 @@ type Topology struct {
 	ARP        map[string]string // IP → MAC
 	Neighbors  []Neighbor
 	FDB        []FDBEntry
-	Forwarding bool // маршрутизирует IP
+	Nets       []RouterNet // сети, в которых есть свой адрес
+	Forwarding bool        // маршрутизирует IP
 }
 
 // Neighbor — сосед, который сам о себе сообщил по LLDP, CDP или MNDP (MikroTik).
@@ -80,7 +81,7 @@ func ReadTopology(ctx context.Context, addr string, a Auth) (*Topology, error) {
 		return nil, err
 	}
 	rows := map[string][]gosnmp.SnmpPDU{}
-	for _, root := range []string{oidIfTable + ".2", oidIfTable + ".6", oidIfXTable + ".1", oidIPAddrTable + ".1",
+	for _, root := range []string{oidIfTable + ".2", oidIfTable + ".6", oidIfXTable + ".1", oidIPAddrTable + ".1", oidIPAddrTable + ".2", oidIPAddrTable + ".3",
 		oidARP, oidBasePort, oidFdb, oidQFdb, oidLldpLocPort, oidLldpRem, oidLldpRemAddr, oidCDP, oidMNDP} {
 		if ctx.Err() != nil {
 			break
@@ -106,16 +107,8 @@ func parseTopology(sys System, rows map[string][]gosnmp.SnmpPDU, one map[string]
 		t.Forwarding = num(v) == 1
 	}
 
-	// интерфейсы: ifName короче и привычнее, чем ifDescr
-	ifName := map[string]string{}
-	for idx, v := range leaf(rows[oidIfTable+".2"], oidIfTable+".2") {
-		ifName[idx] = str(v)
-	}
-	for idx, v := range leaf(rows[oidIfXTable+".1"], oidIfXTable+".1") {
-		if s := str(v); s != "" {
-			ifName[idx] = s
-		}
-	}
+	ifName := ifNames(rows)
+	t.Nets = ifaceNets(rows, ifName)
 	port := func(idx string) string {
 		if n := ifName[idx]; n != "" {
 			return n

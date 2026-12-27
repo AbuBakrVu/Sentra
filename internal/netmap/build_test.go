@@ -138,7 +138,7 @@ func TestParseNetworks(t *testing.T) {
 	if err != nil || len(p) != 2 || p[0].String() != "192.168.1.0/24" || len(addrs(p)) != 255 {
 		t.Errorf("%v %v", p, err)
 	}
-	if _, err := ParseNetworks([]string{"10.0.0.0/20", "10.1.0.0/24"}); err == nil {
+	if _, err := ParseNetworks([]string{"10.0.0.0/20", "10.0.16.0/20", "10.0.32.0/20", "10.0.48.0/20", "10.1.0.0/24"}); err == nil {
 		t.Error("превышен предел адресов")
 	}
 }

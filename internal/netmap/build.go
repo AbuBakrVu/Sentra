@@ -13,19 +13,20 @@ import (
 
 // Node — точка на карте.
 type Node struct {
-	ID     string   `json:"id"`
-	Type   string   `json:"type"` // router, switch, firewall, ap, hypervisor, server, vm, pc, printer, camera, phone, nas, unknown, hub, net
-	Name   string   `json:"name"`
-	IP     string   `json:"ip,omitempty"`
-	IPs    []string `json:"ips,omitempty"` // другие адреса того же устройства
-	MAC    string   `json:"mac,omitempty"`
-	Descr  string   `json:"descr,omitempty"`
-	Ports  []int    `json:"ports,omitempty"`
-	SNMP   bool     `json:"snmp,omitempty"`
-	State  string   `json:"state"` // up, silent (виден только соседям), virtual
-	RTT    float64  `json:"rtt,omitempty"`
-	HostID string   `json:"host_id,omitempty"` // устройство в Sentra
-	First  int64    `json:"first,omitempty"`   // когда появилось на карте
+	ID       string   `json:"id"`
+	Type     string   `json:"type"` // router, switch, firewall, ap, hypervisor, server, vm, pc, printer, camera, phone, nas, unknown, hub, net
+	Name     string   `json:"name"`
+	IP       string   `json:"ip,omitempty"`
+	IPs      []string `json:"ips,omitempty"` // другие адреса того же устройства
+	MAC      string   `json:"mac,omitempty"`
+	Descr    string   `json:"descr,omitempty"`
+	Ports    []int    `json:"ports,omitempty"`
+	SNMP     bool     `json:"snmp,omitempty"`
+	State    string   `json:"state"` // up, silent (виден только соседям), gone (пропало), virtual
+	RTT      float64  `json:"rtt,omitempty"`
+	HostID   string   `json:"host_id,omitempty"`  // устройство в Sentra
+	Appeared int64    `json:"appeared,omitempty"` // появилось после первого сканирования
+	Seen     int64    `json:"seen,omitempty"`     // для пропавших: когда видели в последний раз
 }
 
 // Link — соединение. Kind: direct — сосед назвал себя сам или следует из
@@ -41,10 +42,11 @@ type Link struct {
 }
 
 type Map struct {
-	Scanned  int64    `json:"scanned"`
-	Networks []string `json:"networks"`
-	Nodes    []*Node  `json:"nodes"`
-	Links    []*Link  `json:"links"`
+	Scanned  int64      `json:"scanned"`
+	Networks []string   `json:"networks"`
+	Nodes    []*Node    `json:"nodes"`
+	Links    []*Link    `json:"links"`
+	Others   []FoundNet `json:"others"` // сети маршрутизаторов, которые не сканировали
 }
 
 type builder struct {
@@ -69,7 +71,7 @@ func Build(nets []netip.Prefix, devices []*Device, known []Known) *Map {
 	b.weakNeighbors()
 	b.subnets(nets)
 
-	m := &Map{Nodes: []*Node{}, Links: []*Link{}, Networks: []string{}}
+	m := &Map{Nodes: []*Node{}, Links: []*Link{}, Networks: []string{}, Others: others(nets, devices)}
 	for _, p := range nets {
 		m.Networks = append(m.Networks, p.String())
 	}

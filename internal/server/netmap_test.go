@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,6 +65,31 @@ func TestNetmap(t *testing.T) {
 		t.Errorf("сброс раскладки: %s", b)
 	}
 
+	// расписание
+	do(s.putNetmapSchedule, "PUT", `{"schedule":"hourly","hour":3}`, 400, admin)
+	do(s.putNetmapSchedule, "PUT", `{"schedule":"daily","hour":24}`, 400, admin)
+	other := (time.Now().Hour() + 5) % 24
+	do(s.putNetmapSchedule, "PUT", fmt.Sprintf(`{"schedule":"daily","hour":%d}`, other), 200, admin)
+	at := time.Date(2026, 12, 29, other, 0, 30, 0, time.Local)
+	if s.autoNetmap(at.Add(-2*time.Hour)) || !s.autoNetmap(at) {
+		t.Error("запуск только в назначенный час")
+	}
+	wait()
+	if s.autoNetmap(at.Add(5 * time.Minute)) {
+		t.Error("второй запуск в тот же день")
+	}
+	if !s.autoNetmap(at.AddDate(0, 0, 1)) {
+		t.Error("нет запуска на следующий день")
+	}
+	wait()
+	do(s.startNetmap, "POST", `{"networks":["192.168.7.0/24"]}`, 202, admin)
+	wait()
+	if c := s.netmapConfig(); c.Schedule != "daily" || c.Hour != other {
+		t.Errorf("ручной запуск сбросил расписание: %+v", c)
+	}
+	do(s.findNetworks, "POST", `{}`, 400, admin)
+	do(s.findNetworks, "POST", `{"addr":"8.8.8.8"}`, 400, admin)
+
 	// остановка сохраняет прежнюю карту
 	s.netmap.scan = func(ctx context.Context, _ netmap.Config, _ netmap.Progress) ([]*netmap.Device, error) {
 		<-ctx.Done()
@@ -75,5 +101,21 @@ func TestNetmap(t *testing.T) {
 	wait()
 	if b := do(s.getNetmap, "GET", "", 200, admin); !strings.Contains(b, "остановлено") || !strings.Contains(b, `"192.168.7.5"`) {
 		t.Errorf("после остановки: %s", b)
+	}
+}
+
+func TestNextNetmap(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 30, 0, 0, time.UTC) // воскресенье
+	for _, c := range []struct {
+		mode string
+		hour int
+		want string
+	}{{"daily", 11, "2026-12-28 11"}, {"daily", 15, "2026-12-27 15"}, {"daily", 12, "2026-12-28 12"}, {"weekly", 11, "2026-12-28 11"}} {
+		if got := nextNetmap(netmapConfig{Networks: []string{"x"}, Schedule: c.mode, Hour: c.hour}, now).Format("2006-01-02 15"); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+	if !nextNetmap(netmapConfig{Networks: []string{"x"}}, now).IsZero() {
+		t.Error("без расписания")
 	}
 }
