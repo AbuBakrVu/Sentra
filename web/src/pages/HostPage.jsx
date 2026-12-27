@@ -9,6 +9,7 @@ import { ProblemRows } from './Problems.jsx'
 import Fresh from '../Fresh.jsx'
 import { marksFor } from '../marks.js'
 import SNMPPorts from './SNMPPorts.jsx'
+import { SNMPAccess } from './AddSNMP.jsx'
 import { ms } from './Internet.jsx'
 import WindowsDetails from './WindowsDetails.jsx'
 import { SizePicker } from '../scale.jsx'
@@ -55,6 +56,8 @@ export default function HostPage({ id, canManage, canAck }) {
       setMaintOpen(false); setMaintNote('')
     } catch (err) { alert(err.message) }
   }
+
+  const [access, setAccess] = useState('') // open — форма доступа SNMP, done — только что сохранили
 
   const reload = () => {
     api.host(id).then(setH).catch(() => {})
@@ -181,6 +184,7 @@ export default function HostPage({ id, canManage, canAck }) {
           <h1 className="headline host-title">
             {h.name}
             {canManage && <button className="link-btn small" onClick={() => { setName(h.name); setEditing(true) }}>Переименовать</button>}
+            {canManage && isSNMP && access !== 'open' && <button className="link-btn small" onClick={() => setAccess('open')}>Доступ SNMP</button>}
           </h1>
         )}
         <p className="lead">
@@ -194,8 +198,11 @@ export default function HostPage({ id, canManage, canAck }) {
       </div>
 
       {staleSNMP && h.last_seen > 0 && (
-        <p className="banner info">Показаны значения последнего успешного опроса SNMP от {new Date(h.last_seen * 1000).toLocaleString('ru-RU')}.</p>
+        <p className="banner info">Показаны значения последнего успешного опроса SNMP от {new Date(h.last_seen * 1000).toLocaleString('ru-RU')}.
+          {canManage && access !== 'open' && <> Если на устройстве сменили версию SNMP, пароль или адрес, <button type="button" className="link-btn" onClick={() => setAccess('open')}>измените доступ</button>: история сохранится.</>}</p>
       )}
+      {access === 'done' && <p className="banner ok" role="status">Доступ обновлён, устройство отвечает. Свежие данные появятся в течение минуты.</p>}
+      {access === 'open' && canManage && isSNMP && <SNMPAccess deviceId={h.source_id} close={() => setAccess('')} saved={() => { setAccess('done'); reload() }} />}
       {isSNMP && (
         <SNMPPorts stale={staleSNMP} key={id} id={id} meta={meta} range={range} tick={tick} history={history}
           portNames={h.snmp_port_names} onPortNamesSaved={canManage ? (names) => setH((prev) => ({ ...prev, snmp_port_names: names })) : undefined}>

@@ -510,6 +510,14 @@ code { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 0.9
   .prob { grid-template-columns: 1fr; gap: 4px; }
 }
 
+/* ---------- смена доступа SNMP ---------- */
+.host-title .link-btn + .link-btn { margin-left: 0; }
+.snmp-access { margin-bottom: 20px; }
+.snmp-access > p { margin: 6px 0 14px; }
+.snmp-access .form { max-width: 520px; }
+.snmp-exists p { margin: 0 0 10px; }
+.snmp-exists { margin: 0; }
+
 /* ---------- пошаговые инструкции ---------- */
 .howto { margin: 12px 0 14px; padding-left: 22px; display: grid; gap: 14px; }
 .howto > li { padding-left: 4px; line-height: 1.55; }
