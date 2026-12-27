@@ -6,6 +6,7 @@ import { plural } from '../format.js'
 import { duration, when } from './Problems.jsx'
 import Fresh from '../Fresh.jsx'
 import { marksFor } from '../marks.js'
+import { SizePicker } from '../scale.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
 const dayList = [[7, '7 дней'], [30, '30 дней'], [90, '90 дней']]
@@ -145,10 +146,13 @@ export default function Internet({ canManage }) {
         </>
       )}
       {(on || channels.length > 0) && <>
-          <div className="toolbar" role="group" aria-label="Период графиков">
-            {rangeList.map(([r, label]) => (
-              <button key={r} className={range === r ? 'seg active' : 'seg'} onClick={() => pickRange(r)}>{label}</button>
-            ))}
+          <div className="chart-tools">
+            <div className="toolbar" role="group" aria-label="Период графиков">
+              {rangeList.map(([r, label]) => (
+                <button key={r} className={range === r ? 'seg active' : 'seg'} onClick={() => pickRange(r)}>{label}</button>
+              ))}
+            </div>
+            <SizePicker kind="charts" label="Размер графиков" />
           </div>
           {channels.length > 0 && (
             <section aria-labelledby="wan-h" className="storages">
