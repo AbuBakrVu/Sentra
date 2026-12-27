@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
+import { ThemePicker } from '../theme.jsx'
 
 export default function Settings() {
   const [old, setOld] = useState('')
@@ -20,6 +21,8 @@ export default function Settings() {
   return (
     <div className="narrow">
       <h1 className="headline">Настройки</h1>
+      <section className="set-theme" aria-labelledby="theme-h"><h2 id="theme-h">Тема</h2><ThemePicker />
+        <p className="muted small">Запоминается в этом браузере. На печать всегда уходит светлая.</p></section>
       <form className="form" onSubmit={submit}>
         <h2>Сменить пароль</h2>
         <label>Текущий пароль<input type="password" autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} required /></label>
