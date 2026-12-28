@@ -20,7 +20,7 @@ const pvePollEvery = 30 * time.Second
 // pvePoller опрашивает все подключения Proxmox и хранит прошлые счётчики сети.
 type pvePoller struct {
 	mu            sync.Mutex
-	prev          map[string]netPrev // host id → прошлые netin/netout
+	prev          map[string]netPrev // подключение и объект → прошлые netin/netout
 	kick          chan string        // id подключения, которое нужно опросить сейчас
 	identityBusy  map[string]bool
 	identitySlots chan struct{}
@@ -125,6 +125,7 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 	seen := map[string]bool{}
 	var guests []guestJob // запущенные ВМ: спросить у гостевого агента про диски
 	var identities []guestJob
+	var batch []hostSamples
 	sum := map[string]any{"nodes": 0, "qemu": 0, "lxc": 0, "running": 0}
 	inc := func(k string) { sum[k] = sum[k].(int) + 1 }
 
@@ -240,34 +241,35 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 		}
 		meta["pve_name"] = name
 
-		id, err := s.st.UpsertPVEHost(src.ID, r.ID, kind, name, now.Unix(), nil, meta)
-		if err != nil {
-			return fmt.Errorf("сохранение %s: %w", r.ID, err)
-		}
-		if kind == "pve-qemu" {
-			identities = append(identities, guestJob{hostID: id, node: r.Node, vmid: int(r.VMID)})
-		}
 		// сеть: Proxmox отдаёт счётчики с запуска машины, считаем скорость сами
 		if kind != "pve-node" && r.Status == "running" {
+			key := src.ID + "|" + r.ID
 			s.pve.mu.Lock()
-			p, ok := s.pve.prev[id]
-			s.pve.prev[id] = netPrev{in: float64(r.NetIn), out: float64(r.NetOut), at: now}
+			p, ok := s.pve.prev[key]
+			s.pve.prev[key] = netPrev{in: float64(r.NetIn), out: float64(r.NetOut), at: now}
 			s.pve.mu.Unlock()
 			if dt := now.Sub(p.at).Seconds(); ok && dt > 1 && float64(r.NetIn) >= p.in && float64(r.NetOut) >= p.out {
 				add(proto.MNetRx, round2((float64(r.NetIn)-p.in)/dt), "iface", "")
 				add(proto.MNetTx, round2((float64(r.NetOut)-p.out)/dt), "iface", "")
 			}
 		}
-		if len(samples) > 0 {
-			if err := s.vm.Import(ctx, id, ts, samples); err != nil {
-				return fmt.Errorf("хранилище метрик: %w", err)
-			}
+		// одной записью: между двумя сверка увидела бы устройство без метрик и закрыла его проблемы
+		id, err := s.st.UpsertPVEHost(src.ID, r.ID, kind, name, now.Unix(), summarize(samples), meta)
+		if err != nil {
+			return fmt.Errorf("сохранение %s: %w", r.ID, err)
 		}
-		s.st.UpsertPVEHost(src.ID, r.ID, kind, name, now.Unix(), summarize(samples), meta)
+		if kind == "pve-qemu" {
+			identities = append(identities, guestJob{hostID: id, node: r.Node, vmid: int(r.VMID)})
+		}
+		if len(samples) > 0 {
+			batch = append(batch, hostSamples{id, samples})
+		}
 		if h, err := s.st.Host(id); err == nil {
 			s.eng.Eval(h, now)
 		}
 	}
+
+	importErr := s.vm.importAll(ctx, ts, batch)
 
 	known := s.st.PVEHostIDs(src.ID)
 	if machines := sum["qemu"].(int) + sum["lxc"].(int); machines == 0 && hadMachines(known) {
@@ -290,10 +292,12 @@ func (s *Server) collectPVE(ctx context.Context, src *PVESource) error {
 			}
 		}
 	}
-	s.st.PVEResult(src.ID, true, "", sum)
+	if importErr == nil {
+		s.st.PVEResult(src.ID, true, "", sum)
+	}
 	s.pollGuests(ctx, src, cl, guests)
 	s.pollPVEIdentities(ctx, src.ID, cl, identities)
-	return nil
+	return importErr
 }
 
 func hadMachines(known map[string]string) bool {

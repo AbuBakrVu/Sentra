@@ -177,7 +177,7 @@ function Tile({ h }) {
       ) : h.status === 'stopped' ? (
         <p className="tile-note">{h.meta?.status === 'suspended' ? 'Приостановлена' : 'Выключена'} в {virtName(h)}</p>
       ) : h.status === 'waiting' || !metricsFresh(h) ? (
-        <p className="tile-note">{h.status === 'waiting' ? 'Агент зарегистрирован, ждём первые метрики' : `Последние данные ${ago(h.last_seen)}`}</p>
+        <p className="tile-note">{h.status === 'waiting' ? (h.last_seen ? 'Sentra недавно запустилась, ждём свежие данные' : 'Агент зарегистрирован, ждём первые метрики') : `Последние данные ${ago(h.last_seen)}`}</p>
       ) : (
         <div className="meters">
           <Meter label="CPU" value={m.cpu_usage_percent} />
@@ -203,7 +203,7 @@ function Tile({ h }) {
 function nowText(h) {
   const m = h.last_metrics || {}
   if (h.status === 'stopped') return 'Выключена'
-  if (h.status === 'waiting') return 'Ждём первые данные'
+  if (h.status === 'waiting') return h.last_seen ? 'Ждём свежие данные' : 'Ждём первые данные'
   if (h.issues.length) return h.issues[0]
   if (isNode(h) && m.disk_max_mount) return `В порядке, больше всего занято ${m.disk_max_mount}`
   return 'В порядке'

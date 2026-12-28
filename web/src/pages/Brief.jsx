@@ -30,7 +30,8 @@ export default function Brief() {
   const inet = d.hosts.find((h) => h.kind === 'inet' && h.status !== 'stopped')
   const devices = d.hosts.filter((h) => h.kind !== 'inet' && h.status !== 'stopped')
   const working = devices.filter((h) => h.online)
-  const broken = devices.filter((h) => !h.online)
+  const waiting = devices.filter((h) => !h.online && h.status === 'waiting')
+  const broken = devices.filter((h) => !h.online && h.status !== 'waiting')
   const troubled = working.filter((h) => h.problems.length > 0)
   const open = openProblems(d.hosts)
   const v = verdict(open)
@@ -57,7 +58,7 @@ export default function Brief() {
         <section className="card">
           <h2>Серверы и машины</h2>
           <p className="brief-big">{working.length} <small>из {devices.length} на связи</small></p>
-          <p className="muted">{[broken.length ? `Нет связи: ${broken.map((h) => h.name).join(', ')}.` : devices.length ? 'Все на связи.' : 'Устройства ещё не подключены.', troubled.length ? `Работают с замечаниями: ${troubled.map((h) => h.name).join(', ')}.` : ''].filter(Boolean).join(' ')}</p>
+          <p className="muted">{[broken.length ? `Нет связи: ${broken.map((h) => h.name).join(', ')}.` : waiting.length ? '' : devices.length ? 'Все на связи.' : 'Устройства ещё не подключены.', waiting.length ? `Ждём данные: ${waiting.map((h) => h.name).join(', ')}.` : '', troubled.length ? `Работают с замечаниями: ${troubled.map((h) => h.name).join(', ')}.` : ''].filter(Boolean).join(' ')}</p>
         </section>
         <section className="card">
           <h2>Интернет</h2>

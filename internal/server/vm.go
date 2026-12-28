@@ -67,6 +67,25 @@ func (v *VM) Import(ctx context.Context, hostID string, ts int64, samples []prot
 	return nil
 }
 
+// hostSamples — метрики одного устройства, ждущие записи в хранилище.
+type hostSamples struct {
+	id      string
+	samples []proto.Sample
+}
+
+// importAll пишет метрики опроса после того, как состояние устройств уже
+// сохранено. Останавливается на первой ошибке: хранилище одно на всех.
+func (v *VM) importAll(ctx context.Context, ts int64, batch []hostSamples) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for _, b := range batch {
+		if err := v.Import(ctx, b.id, ts, b.samples); err != nil {
+			return fmt.Errorf("хранилище метрик: %w", err)
+		}
+	}
+	return nil
+}
+
 func validName(s string) bool {
 	if s == "" {
 		return false

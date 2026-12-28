@@ -178,10 +178,41 @@ type Engine struct {
 	st   *Store
 	pend map[string]*pending
 	inet inetFails
+	from time.Time // с какого времени Sentra наблюдает без перерыва
 }
 
 func NewEngine(st *Store) *Engine {
 	return &Engine{st: st, pend: map[string]*pending{}}
+}
+
+// resume отмечает, что наблюдение началось заново: Sentra запустили или она
+// долго не работала. Пока её не было, молчали все, и это не их простой.
+func (e *Engine) resume(now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.from = now
+}
+
+// settling — данные устройства устарели, но Sentra наблюдает слишком недавно,
+// чтобы считать это потерей связи: у него есть offlineAfter, чтобы ответить.
+func (e *Engine) settling(h *Host, now time.Time) bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.settlingLocked(h, now)
+}
+
+func (e *Engine) settlingLocked(h *Host, now time.Time) bool {
+	switch h.Kind {
+	case kindPing, kindService, "inet":
+		return false // их проверяет сама Sentra, устаревший результат там и так не авария
+	}
+	if gone, _ := h.Meta["gone"].(float64); gone == 1 || h.LastSeen == 0 {
+		return false
+	}
+	return now.Sub(time.Unix(h.LastSeen, 0)) >= offlineAfter && now.Sub(e.from) < offlineAfter
 }
 
 // level возвращает уровень с учётом задержки: всплеск на 30 секунд — не проблема.
@@ -238,6 +269,9 @@ func (e *Engine) Eval(h *Host, now time.Time) {
 		if err != nil {
 			return
 		}
+	}
+	if e.settlingLocked(h, now) {
+		return // ничего нового не знаем: ни открывать, ни закрывать нечего
 	}
 	openList, err := e.st.OpenProblemsForHost(h.ID)
 	if err != nil {
@@ -695,6 +729,8 @@ func (s *Server) setMaintenance(w http.ResponseWriter, r *http.Request, u *User)
 
 // StartEngine запускает периодическую проверку и очистку журнала.
 func (s *Server) StartEngine(stop <-chan struct{}) {
+	last := time.Now().Round(0) // без монотонных часов: они стоят, пока машина спит
+	s.eng.resume(last)
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
@@ -705,6 +741,11 @@ func (s *Server) StartEngine(stop <-chan struct{}) {
 			case <-stop:
 				return
 			case now := <-t.C:
+				now = now.Round(0)
+				if now.Sub(last) >= offlineAfter {
+					s.eng.resume(now)
+				}
+				last = now
 				s.eng.Sweep(now)
 				if now.Sub(clean) > 6*time.Hour {
 					s.st.CleanupProblems(now.Add(-retention).Unix())
