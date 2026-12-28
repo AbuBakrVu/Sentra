@@ -883,21 +883,17 @@ body.col-dragging { cursor: col-resize; user-select: none; }
   html[data-theme="dark"] .stat.featured { background: var(--surface); color: var(--ink); box-shadow: none; }
   html[data-theme="dark"] .stat.featured p { color: var(--ink-2); }
   html[data-theme="dark"] .stat.is-ok { background: #1E7F4C; }
-  html[data-theme="dark"] .stat.is-warn { background: #F5B83D; }
-  html[data-theme="dark"] .stat.is-crit { background: #D0353B; }
-  html[data-theme="dark"] .stat.is-ok, html[data-theme="dark"] .stat.is-crit { --ink-2: #fff; color: #fff; }
-  html[data-theme="dark"] .stat.is-warn { --ink-2: #3A2800; color: #211600; }
+  html[data-theme="dark"] .stat.is-warn { background: var(--warn-tile); border-color: var(--warn-line); }
+  html[data-theme="dark"] .stat.is-crit { background: #2A2629; border-color: #B84D52; }
+  html[data-theme="dark"] .stat.is-ok { --ink-2: #fff; color: #fff; }
+  html[data-theme="dark"] .stat.is-crit .stat-val { color: var(--crit); }
+  html[data-theme="dark"] .stat.is-warn .stat-val { color: var(--warn); }
   html[data-theme="dark"] .stat.is-ok p, html[data-theme="dark"] .stat.is-crit p, html[data-theme="dark"] .stat.is-warn p { color: var(--ink-2); }
   html[data-theme="dark"] .stat.is-ok .arrow-btn, html[data-theme="dark"] .stat.is-crit .arrow-btn, html[data-theme="dark"] .stat.is-warn .arrow-btn { background: none; border-color: currentColor; color: inherit; }
 
   html[data-theme="dark"] .tile.s-warning { --line-soft: #4A443A; border-color: var(--warn-line); }
-  /* плитка с аварией красная целиком, поэтому всё внутри неё белое */
-  html[data-theme="dark"] .tile.s-offline, html[data-theme="dark"] .tile.s-critical {
-    --ink: #fff; --ink-2: #fff; --crit: #fff; --warn: #fff; --ok: #fff; --accent: #fff; --meter: #fff; --line-soft: rgba(255, 255, 255, 0.28);
-    --av-ok: rgba(255, 255, 255, 0.85); --av-warn: #FFD271; --av-down: #4A0A0E; --av-off: rgba(255, 255, 255, 0.35); --av-none: rgba(255, 255, 255, 0.1); --av-none-line: rgba(255, 255, 255, 0.4);
-    background: #C9343A; color: #fff;
-  }
-  html[data-theme="dark"] .tile.s-offline .badge, html[data-theme="dark"] .tile.s-critical .badge { background: #fff; color: #A8242A; }
+  /* авария и предупреждение отличаются рамкой, без заливки: красное поле слепит */
+  html[data-theme="dark"] .tile.s-offline, html[data-theme="dark"] .tile.s-critical { --line-soft: #4A3538; background: #2A2629; border-color: #B84D52; }
 }
 
 html[data-tiles="s"] .grid { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
