@@ -126,43 +126,6 @@ func Merge(old, m *Map) {
 	}
 }
 
-// Remove убирает устройство с карты вместе со связями и опустевшим
-// коммутатором без управления.
-func (m *Map) Remove(id string) bool {
-	i := slices.IndexFunc(m.Nodes, func(n *Node) bool { return n.ID == id })
-	if i < 0 {
-		return false
-	}
-	m.Nodes = slices.Delete(m.Nodes, i, i+1)
-	var near []string
-	m.Links = slices.DeleteFunc(m.Links, func(l *Link) bool {
-		if l.A == id {
-			near = append(near, l.B)
-		} else if l.B == id {
-			near = append(near, l.A)
-		} else {
-			return false
-		}
-		return true
-	})
-	for _, x := range near {
-		j := slices.IndexFunc(m.Nodes, func(n *Node) bool { return n.ID == x })
-		if j < 0 || m.Nodes[j].State != "virtual" {
-			continue
-		}
-		links := 0
-		for _, l := range m.Links {
-			if l.A == x || l.B == x {
-				links++
-			}
-		}
-		if links <= 1 {
-			m.Remove(x)
-		}
-	}
-	return true
-}
-
 func within(ip string, nets []netip.Prefix) bool {
 	a, err := netip.ParseAddr(ip)
 	return err == nil && slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Contains(a) })

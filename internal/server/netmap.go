@@ -92,6 +92,7 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 	out := map[string]any{"scan": state, "edits": s.netmapEdits(), "map": nil}
 	if raw := s.st.Setting(netmapDataKey); raw != "" {
 		out["map"] = json.RawMessage(raw)
+		out["hidden"] = hiddenIDs(s.netmapData(), s.netmapHidden())
 	}
 	cfg := s.netmapConfig()
 	if next := s.netmapNext(); next > 0 && cfg.Schedule.Mode != "" {
@@ -272,36 +273,6 @@ func (s *Server) netmapData() *netmap.Map {
 	m := &netmap.Map{}
 	json.Unmarshal([]byte(s.st.Setting(netmapDataKey)), m)
 	return m
-}
-
-// removeNetmapNode убирает с карты устройство, которое больше не отвечает.
-func (s *Server) removeNetmapNode(w http.ResponseWriter, r *http.Request, _ *User) {
-	s.netmap.edits.Lock()
-	defer s.netmap.edits.Unlock()
-	id := r.PathValue("id")
-	m := s.netmapData()
-	i := slices.IndexFunc(m.Nodes, func(n *netmap.Node) bool { return n.ID == id })
-	if i < 0 || m.Nodes[i].State != "gone" && !m.Nodes[i].Manual {
-		httpErr(w, 404, "Убрать можно устройство, добавленное вручную или с отметкой «не найдено»")
-		return
-	}
-	gone := m.Nodes[i]
-	if err := s.setNetmapManual(slices.DeleteFunc(s.netmapManual(), func(ip string) bool {
-		return ip == gone.IP || slices.Contains(gone.IPs, ip)
-	})); err != nil {
-		httpErr(w, 500, "Не удалось сохранить карту")
-		return
-	}
-	m.Remove(id)
-	raw, err := json.Marshal(m)
-	if err == nil {
-		err = s.st.SetSetting(netmapDataKey, string(raw))
-	}
-	if err != nil {
-		httpErr(w, 500, "Не удалось сохранить карту")
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // patchNetmap сохраняет положение, название и тип устройств на карте.

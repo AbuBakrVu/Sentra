@@ -51,8 +51,30 @@ export function applyManual(nodes, links, edits) {
     out = out.filter((l) => !((l.a === id && !kids.has(l.b)) || (l.b === id && !kids.has(l.a))))
     out.push({ a: e.parent, b: id, a_ports: e.port ? [e.port] : undefined, kind: 'direct', via: 'manual' })
   }
-  if (out === links) return { nodes, links }
-  // условные узлы, за которыми никого не осталось
+  return out === links ? { nodes, links } : dropEmpty(nodes, out)
+}
+
+// Устройства, удалённые с карты. То, что стояло под удалённым, поднимается к
+// ближайшему оставшемуся, чтобы ветка не рассыпалась.
+export function applyHidden(nodes, links, ids) {
+  const hidden = new Set(ids)
+  if (!nodes.some((n) => hidden.has(n.id))) return { nodes, links }
+  const { parent } = buildTree(nodes, links)
+  const out = links.filter((l) => !hidden.has(l.a) && !hidden.has(l.b))
+  for (const n of nodes) {
+    if (hidden.has(n.id) || !hidden.has(parent.get(n.id))) continue
+    let below = parent.get(n.id)
+    let up = parent.get(below)
+    while (hidden.has(up)) { below = up; up = parent.get(up) }
+    if (!up) continue // удалили верхнее устройство: ветка становится отдельной
+    const l = links.find((x) => (x.a === up && x.b === below) || (x.a === below && x.b === up))
+    out.push({ a: up, b: n.id, a_ports: l.a === up ? l.a_ports : l.b_ports, kind: l.kind === 'guess' ? 'guess' : 'behind', via: 'hidden' })
+  }
+  return dropEmpty(nodes.filter((n) => !hidden.has(n.id)), out)
+}
+
+// Убирает условные узлы, за которыми никого не осталось.
+function dropEmpty(nodes, out) {
   const degree = {}
   for (const l of out) { degree[l.a] = (degree[l.a] || 0) + 1; degree[l.b] = (degree[l.b] || 0) + 1 }
   const empty = new Set(nodes.filter((n) => (n.type === 'hub' || n.type === 'net') && !(degree[n.id] > 1)).map((n) => n.id))

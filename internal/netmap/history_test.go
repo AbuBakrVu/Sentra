@@ -87,15 +87,6 @@ func TestMerge(t *testing.T) {
 	fifth := scanAt(1000+day, without("10.0.0.3"))
 	Merge(first, fifth)
 	find(t, fifth, "10.0.0.3", "10.0.0.2")
-
-	if !second.Remove("10.0.0.12") || !second.Remove("10.0.0.13") {
-		t.Fatal("не убрано")
-	}
-	for _, n := range second.Nodes {
-		if n.ID == "hub:10.0.0.3:2" {
-			t.Error("пустой коммутатор без управления остался")
-		}
-	}
 }
 
 func TestMergeMovedAndOutOfScope(t *testing.T) {

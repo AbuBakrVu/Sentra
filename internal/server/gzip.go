@@ -23,7 +23,7 @@ const gzMinSize = 1024 // мелкие ответы сжимать бессмы�
 
 func withGzip(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" ||
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" || r.Header.Get("Upgrade") != "" ||
 			strings.HasPrefix(r.URL.Path, "/download/") {
 			next.ServeHTTP(w, r)
 			return

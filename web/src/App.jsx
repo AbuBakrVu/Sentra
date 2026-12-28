@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { api } from './api.js'
 import { can, roleName } from './roles.js'
@@ -14,6 +14,9 @@ import Internet from './pages/Internet.jsx'
 import NetMap from './pages/NetMap.jsx'
 import Wall from './pages/Wall.jsx'
 import Brief from './pages/Brief.jsx'
+
+// вместе с терминалом загружается крупная библиотека, остальным страницам она не нужна
+const Terminal = lazy(() => import('./pages/Terminal.jsx'))
 
 // Минимальный роутер на History API: экранов немного.
 export function navigate(to, { replace = false } = {}) {
@@ -68,6 +71,9 @@ export default function App() {
   if (!user) return <Login onLogin={setUser} />
   if (path === '/wall') return <Wall />
 
+  const term = path.match(/^\/terminal\/([^/]+)$/)
+  if (term && can(user, 'engineer')) return <Suspense fallback={null}><Terminal id={decodeURIComponent(term[1])} /></Suspense>
+
   let page
   const host = path.match(/^\/hosts\/([a-z0-9_-]+)$/)
   const canManage = can(user, 'engineer')
@@ -76,13 +82,14 @@ export default function App() {
   const catalog = canManage && adding
   if ((!isAdmin && path === '/users') || (!canManage && adding)) {
     page = <p className="banner critical" role="alert">{adding ? 'Подключать устройства могут инженер и администратор.' : 'Этот раздел доступен администратору.'}</p>
-  } else if (path === '/internet' || host?.[1] === 'internet') page = <Internet canManage={canManage} />
+  } else if (term) page = <p className="banner critical" role="alert">Консоль устройств доступна инженеру и администратору.</p>
+  else if (path === '/internet' || host?.[1] === 'internet') page = <Internet canManage={canManage} />
   else if (host) page = <HostPage key={host[1]} id={host[1]} canManage={canManage} canAck={can(user, 'operator')} />
   else if (catalog) page = <AddEquipment path={path} />
   else if (path === '/settings') page = <Settings />
   else if (path === '/users') page = <Users me={user} />
   else if (path === '/problems') page = <Problems canAck={can(user, 'operator')} />
-  else if (path === '/map') page = <NetMap canManage={canManage} />
+  else if (path === '/map') page = <NetMap canManage={canManage} isAdmin={isAdmin} />
   else if (path === '/brief') page = <Brief />
   else page = <Overview canManage={canManage} />
 
