@@ -4,7 +4,7 @@ import { Link } from '../App.jsx'
 import Icon from '../Icons.jsx'
 import { ago, plural, statusText } from '../format.js'
 import { when } from './Problems.jsx'
-import { applyManual, autoLayout, buildTree, subtree } from './netmapLayout.js'
+import { applyHidden, applyManual, autoLayout, buildTree, subtree } from './netmapLayout.js'
 import './NetMap.css'
 
 export const TYPES = {
@@ -36,14 +36,14 @@ function Glyph({ type, size = 24, ...rest }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>{glyph[type] || glyph.unknown}</svg>
 }
 
-const portNames = { 22: 'SSH', 80: 'HTTP', 443: 'HTTPS', 445: 'Общие папки', 3389: 'RDP', 1433: 'MS SQL', 1541: '1С', 5432: 'PostgreSQL', 8006: 'Proxmox', 8007: 'Proxmox Backup', 8291: 'WinBox', 9100: 'Печать', 554: 'RTSP', 5060: 'SIP', 902: 'VMware', 53: 'DNS' }
+const portNames = { 22: 'SSH', 23: 'Telnet', 80: 'HTTP', 443: 'HTTPS', 445: 'Общие папки', 3389: 'RDP', 1433: 'MS SQL', 1541: '1С', 5432: 'PostgreSQL', 8006: 'Proxmox', 8007: 'Proxmox Backup', 8291: 'WinBox', 9100: 'Печать', 554: 'RTSP', 5060: 'SIP', 902: 'VMware', 53: 'DNS' }
 const virtual = (n) => n.type === 'hub' || n.type === 'net'
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 // на карте хватает имени без домена: buh-01 вместо buh-01.office.lan
 const shortName = (n) => (n.name !== n.ip && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(n.name) && /[a-z]/i.test(n.name) ? n.name.split('.')[0] : n.name)
 const devWord = (n) => plural(n, 'устройство', 'устройства', 'устройств')
 
-export default function NetMap({ canManage }) {
+export default function NetMap({ canManage, isAdmin }) {
   const [data, setData] = useState(null)
   const [hosts, setHosts] = useState([])
   const [error, setError] = useState('')
@@ -51,7 +51,7 @@ export default function NetMap({ canManage }) {
   const [view, setView] = useState('map')
   const [query, setQuery] = useState('')
   const [ends, setEnds] = useState(true)
-  const [only, setOnly] = useState('') // в списке: fresh — новые, gone — не найденные, noname — без имени
+  const [only, setOnly] = useState('') // в списке: fresh — новые, gone — не найденные, noname — без имени, hidden — удалённые
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState(null) // { text, undo }
   const [sel, setSel] = useState(null)
@@ -74,8 +74,8 @@ export default function NetMap({ canManage }) {
   }, [loadHosts])
 
   // результаты сканирования + правки человека + текущее состояние из мониторинга
-  const { nodes, links } = useMemo(() => {
-    if (!data?.map) return { nodes: [], links: [] }
+  const { nodes, links, hidden } = useMemo(() => {
+    if (!data?.map) return { nodes: [], links: [], hidden: [] }
     const byId = new Map(hosts.map((h) => [h.id, h]))
     const byAddr = new Map(hosts.filter((h) => h.kind === 'ping' || h.kind === 'snmp').map((h) => [String(h.meta?.addr || '').split(':')[0], h]))
     const all = data.map.nodes.map((n) => {
@@ -87,7 +87,9 @@ export default function NetMap({ canManage }) {
         noname: !virtual(n) && !e.name && !n.name && !(host && host.name !== n.ip),
       }
     })
-    return applyManual(all, data.map.links, data.edits)
+    const placed = applyManual(all, data.map.links, data.edits)
+    const ids = data.hidden || []
+    return { ...applyHidden(placed.nodes, placed.links, ids), hidden: all.filter((n) => ids.includes(n.id)) }
   }, [data, hosts])
   const { parent, children } = useMemo(() => buildTree(nodes, links), [nodes, links])
   const real = nodes.filter((n) => !virtual(n))
@@ -114,6 +116,18 @@ export default function NetMap({ canManage }) {
     patch[id] = { ...patch[id], ...change }
     if (await saveEdits(patch)) setNotice({ text, undo: () => { setNotice(null); saveEdits(before, true) } })
   }
+  // Удалить с карты или вернуть. Сканирование удалённое не возвращает.
+  const hide = async (ids, on = true) => {
+    const list = [...nodes, ...hidden].filter((n) => ids.includes(n.id))
+    const what = list.length === 1 ? list[0].name : `${list.length} ${devWord(list.length)}`
+    try {
+      const r = await api.netmapHide(ids, on)
+      setData((d) => ({ ...d, hidden: r.hidden }))
+      setError('')
+      if (on && ids.includes(sel)) setSel(null)
+      setNotice({ text: on ? `Удалено с карты: ${what}.${list.some((n) => n.host) ? ' Мониторинг при этом продолжается.' : ''}` : `Возвращено на карту: ${what}.`, undo: () => { setNotice(null); hide(ids, !on) } })
+    } catch (e) { setError(e.message) }
+  }
   const connect = (id, to, port) => {
     const name = (x) => nodes.find((n) => n.id === x)?.name || x
     return place(id, { parent: to, port: port || undefined, top: undefined }, `${name(id)} теперь подключено к ${name(to)}${port ? `, ${port}` : ''}.`)
@@ -136,7 +150,8 @@ export default function NetMap({ canManage }) {
             {real.length} {devWord(real.length)}, в мониторинге {real.filter((n) => n.host).length}
             {fresh > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('fresh')}>новых за неделю {fresh}</button></>}
             {gone > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('gone')}>не найдено {gone}</button></>}
-            {noname > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('noname')}>без имени {noname}</button></>}.
+            {noname > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('noname')}>без имени {noname}</button></>}
+            {isAdmin && hidden.length > 0 && <>, <button type="button" className="link-btn" onClick={() => showOnly('hidden')}>удалено с карты {hidden.length}</button></>}.
             {' '}Просканировано {ago(map.scanned)}: {map.networks.length === 0 ? 'сети не сканировались' : map.networks.length > 4 ? `${map.networks.length} ${plural(map.networks.length, 'сеть', 'сети', 'сетей')}` : map.networks.join(', ')}
             {data.next && !running ? `. Следующее сканирование ${soon(data.next)}` : ''}
             {canManage && !running && !form && <>. <button type="button" className="link-btn" onClick={() => setForm(true)}>{data.next ? 'Изменить расписание' : 'Настроить расписание'}</button></>}
@@ -178,10 +193,10 @@ export default function NetMap({ canManage }) {
           reset={() => api.netmapReset().then((edits) => setData((d) => ({ ...d, edits }))).catch((e) => setError(e.message))}>
           {selected && <Panel key={selected.id} node={selected} nodes={nodes} links={links} edit={data.edits[selected.id]} parent={parent} childrenOf={children} connect={connect} place={place} reload={load} canManage={canManage}
             close={() => setSel(null)} pick={setSel} save={(p) => saveEdits({ [selected.id]: p })} added={loadHosts}
-            remove={() => api.netmapRemove(selected.id).then(() => { setSel(null); load() })} />}
+            remove={isAdmin && selected.type !== 'net' ? () => hide([selected.id]) : null} />}
         </Canvas>
       )}
-      {map && view === 'list' && <List nodes={real} all={nodes} links={links} query={query} only={only} showAll={() => setOnly('')} show={(id) => { setSel(id); setView('map') }} />}
+      {map && view === 'list' && <List key={only} nodes={only === 'hidden' ? hidden : real} all={nodes} hide={isAdmin ? hide : null} links={links} query={query} only={only} showAll={() => setOnly('')} show={(id) => { setSel(id); setView('map') }} />}
     </div>
   )
 }
@@ -603,9 +618,37 @@ function neighbours(id, links, byId) {
   }).filter((x) => x.node)
 }
 
-const viaText = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', fdb: 'таблица MAC-адресов', sentra: 'Proxmox или VMware', manual: 'задано вручную', subnet: 'общая сеть' }
+const viaText = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', fdb: 'таблица MAC-адресов', sentra: 'Proxmox или VMware', manual: 'задано вручную', subnet: 'общая сеть', hidden: 'через удалённое с карты' }
 
 const nameText = { snmp: 'SNMP', netbios: 'NetBIOS', smb: 'общих папок', rdp: 'удалённого рабочего стола', dns: 'DNS', mdns: 'mDNS', cert: 'сертификата', web: 'страницы управления', lldp: 'LLDP соседа', cdp: 'CDP соседа', mndp: 'MNDP соседа', sentra: 'мониторинга' }
+
+const webPorts = { 80: 'http', 443: 'https', 8006: 'https', 8007: 'https' }
+
+// Файл .rdp открывает «Подключение к удалённому рабочему столу».
+function saveRDP(n) {
+  const url = URL.createObjectURL(new Blob([`full address:s:${n.ip}\r\nprompt for credentials:i:1\r\n`], { type: 'application/x-rdp' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${n.name.replace(/[^\p{L}\p{N}._-]+/gu, '_')}.rdp`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+// Чем зайти на устройство. Что ответило при сканировании, стоит первым.
+function Connect({ node: n }) {
+  const has = (p) => !!n.ports?.includes(p)
+  const web = Object.keys(webPorts).map(Number).filter(has)
+  const terminals = [['ssh', 'SSH', 22], ['telnet', 'Telnet', 23]].sort((a, b) => has(b[2]) - has(a[2]))
+  return (<>
+    <h3>Подключиться</h3>
+    <div className="nm-acts">
+      {terminals.map(([proto, title]) => <a key={proto} className="btn" target="_blank" rel="noopener" href={`/terminal/${encodeURIComponent(n.id)}?${proto}`}>{title}</a>)}
+      {(web.length ? web : [80]).map((p) => <a key={p} className="btn" target="_blank" rel="noopener noreferrer" href={`${webPorts[p]}://${n.ip}${p > 1000 ? `:${p}` : ''}/`}>{web.length < 2 ? 'Веб-страница' : portNames[p]}</a>)}
+      {has(3389) && <button type="button" className="btn" onClick={() => saveRDP(n)}>Рабочий стол (RDP)</button>}
+    </div>
+    {!has(22) && !has(23) && !web.length && !has(3389) && <p className="muted small">Обычные порты для входа при сканировании не ответили. Если служба на другом порту, укажите его в окне SSH или Telnet.</p>}
+  </>)
+}
 
 function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, added, remove, parent, childrenOf, connect, place, reload }) {
   const [name, setName] = useState(edit?.name || '')
@@ -653,8 +696,8 @@ function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, adde
           : canManage && n.ip && <button type="button" className="btn primary" disabled={busy} onClick={watch}>Следить по ping</button>}
         {canManage && n.ip && <button type="button" className="btn" disabled={busy} onClick={probe}>{busy ? 'Проверяем…' : 'Проверить сейчас'}</button>}
         {!n.host && canManage && n.snmp && <> <Link to="/add/snmp" className="btn">Подключить по SNMP</Link></>}
-        {(n.gone || n.manual) && canManage && <> <button type="button" className="btn" onClick={() => remove().catch((e) => setMsg(e.message))}>Убрать с карты</button></>}
         </div>
+        {canManage && n.ip && <Connect node={n} />}
         {msg && <p className="banner critical" role="alert">{msg}</p>}
       </>}
       {near.length > 0 && <><h3>Соединения ({near.length})</h3>
@@ -681,26 +724,38 @@ function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, adde
         <label>Тип<select value={edit?.type || ''} onChange={(e) => save({ type: e.target.value || undefined })}>
           <option value="">Определять автоматически</option>{Object.entries(TYPES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
       </form>}
+      {remove && <div className="nm-remove"><button type="button" className="btn danger-btn" onClick={remove}>Удалить с карты</button>
+        <p className="muted small">{under.size > 1 ? 'То, что под ним стоит, останется и перейдёт к устройству выше. ' : ''}Следующие сканирования его не вернут. Вернуть можно из списка «удалено с карты».</p></div>}
     </aside>
   )
 }
 
-function List({ nodes, all, links, query, show, only, showAll }) {
+function List({ nodes, all, links, query, show, only, showAll, hide }) {
+  const [marked, setMarked] = useState(() => new Set())
+  const back = only === 'hidden'
   const byId = useMemo(() => new Map(all.map((x) => [x.id, x])), [all])
   const q = query.trim().toLowerCase()
-  const rows = nodes.filter((n) => (!only || n[only]) && (!q || [n.name, n.ip, n.mac, n.descr, typeName(n.type)].some((v) => v && v.toLowerCase().includes(q))))
+  const rows = nodes.filter((n) => (!only || back || n[only]) && (!q || [n.name, n.ip, n.mac, n.descr, typeName(n.type)].some((v) => v && v.toLowerCase().includes(q))))
   const { parent } = useMemo(() => buildTree(all, links), [all, links])
   const up = (n) => {
     const x = neighbours(n.id, links, byId).find((y) => y.node.id === parent.get(n.id))
     if (!x || x.node.type === 'net') return ''
     return x.node.name + (x.remote ? `, ${x.remote}` : '')
   }
+  // действуем только на то, что видно: отмеченное могло уйти из поиска
+  const chosen = rows.filter((n) => marked.has(n.id)).map((n) => n.id)
+  const mark = (ids, on) => setMarked((m) => { const s = new Set(m); for (const id of ids) on ? s.add(id) : s.delete(id); return s })
+  const apply = () => { hide(chosen, !back); setMarked(new Set()) }
   return (<>
-    {only && <p className="nm-only">{only === 'gone' ? 'Не найдены при последнем сканировании' : only === 'noname' ? 'Имя узнать не удалось: впишите его в карточке устройства' : 'Появились за последнюю неделю'} <button type="button" className="link-btn" onClick={showAll}>Показать все устройства</button></p>}
+    {only && <p className="nm-only">{back ? 'Удалены с карты администратором. Сканирование их не возвращает.' : only === 'gone' ? 'Не найдены при последнем сканировании' : only === 'noname' ? 'Имя узнать не удалось: впишите его в карточке устройства' : 'Появились за последнюю неделю'} <button type="button" className="link-btn" onClick={showAll}>Показать все устройства</button></p>}
+    {hide && chosen.length > 0 && <p className="nm-marked" role="status">Выбрано: {chosen.length}
+      <button type="button" className={back ? 'btn' : 'btn danger-btn'} onClick={apply}>{back ? 'Вернуть на карту' : 'Удалить с карты'}</button>
+      <button type="button" className="link-btn" onClick={() => setMarked(new Set())}>Снять выбор</button></p>}
     <div className="tbl-box nm-list"><table className="tbl">
-      <thead><tr><th>Устройство</th><th>Тип</th><th>IP</th><th>MAC</th><th>Подключено к</th><th>Мониторинг</th></tr></thead>
+      <thead><tr>{hide && <th className="nm-pick"><input type="checkbox" aria-label="Выбрать все" checked={rows.length > 0 && chosen.length === rows.length} onChange={(e) => mark(rows.map((n) => n.id), e.target.checked)} /></th>}<th>Устройство</th><th>Тип</th><th>IP</th><th>MAC</th><th>Подключено к</th><th>Мониторинг</th></tr></thead>
       <tbody>{rows.map((n) => <tr key={n.id}>
-        <td data-label="Устройство"><button type="button" className="link-btn" onClick={() => show(n.id)}>{n.name}</button></td>
+        {hide && <td className="nm-pick"><input type="checkbox" aria-label={`Выбрать ${n.name}`} checked={marked.has(n.id)} onChange={(e) => mark([n.id], e.target.checked)} /></td>}
+        <td data-label="Устройство">{back ? n.name : <button type="button" className="link-btn" onClick={() => show(n.id)}>{n.name}</button>}</td>
         <td data-label="Тип">{typeName(n.type)}</td><td data-label="IP">{n.ip || '—'}</td><td data-label="MAC">{n.mac || '—'}</td>
         <td data-label="Подключено к">{up(n) || '—'}</td>
         <td data-label="Мониторинг">{n.host ? <span className={`badge s-${n.host.status}`}>{statusText[n.host.status]}</span> : <span className="muted">нет</span>}{n.gone && <span className="muted small"> {n.seen ? `видели ${ago(n.seen)}` : 'не отвечает'}</span>}{n.fresh && <span className="muted small"> появилось {when(n.appeared)}</span>}</td>

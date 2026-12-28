@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,12 +126,28 @@ func TestNetmap(t *testing.T) {
 	if b := do(s.getNetmap, "GET", "", 200, admin); !strings.Contains(b, `"10.9.9.9"`) || !strings.Contains(b, `"10.9.9.8"`) {
 		t.Errorf("ручные устройства пропали после сканирования: %s", b)
 	}
-	req := httptest.NewRequest("DELETE", "/api/netmap/nodes/10.9.9.9", nil)
-	req.SetPathValue("id", "10.9.9.9")
-	res := httptest.NewRecorder()
-	s.removeNetmapNode(res, req, admin)
-	if res.Code != 200 || len(s.netmapManual()) != 1 {
-		t.Errorf("удаление: %d %v", res.Code, s.netmapManual())
+
+	// удалённое администратором не возвращается после сканирования
+	do(s.hideNetmapNodes, "POST", `{"ids":[],"hidden":true}`, 400, admin)
+	do(s.hideNetmapNodes, "POST", `{"ids":["10.1.1.1"],"hidden":true}`, 404, admin)
+	do(s.hideNetmapNodes, "POST", `{"ids":["10.9.9.9","192.168.7.5"],"hidden":true}`, 200, admin)
+	if l := s.netmapManual(); len(l) != 1 || l[0] != "10.9.9.8" {
+		t.Errorf("удалённое ещё проверяется: %v", l)
+	}
+	do(s.startNetmap, "POST", `{"networks":["192.168.7.0/24"]}`, 202, admin)
+	wait()
+	if l := hiddenIDs(s.netmapData(), s.netmapHidden()); !slices.Contains(l, "192.168.7.5") {
+		t.Errorf("удалённое вернулось: %v", l)
+	}
+	do(s.probeNetmapDevice, "POST", `{"ip":"192.168.7.5","add":true}`, 403, &User{Login: "eng", Role: roleEngineer})
+	do(s.probeNetmapDevice, "POST", `{"ip":"192.168.7.5","add":true}`, 200, admin)
+	if l := hiddenIDs(s.netmapData(), s.netmapHidden()); len(l) != 1 || l[0] != "10.9.9.9" {
+		t.Errorf("добавленное заново осталось удалённым: %v", l)
+	}
+	do(s.hideNetmapNodes, "POST", `{"ids":["192.168.7.5"],"hidden":true}`, 200, admin)
+	do(s.hideNetmapNodes, "POST", `{"ids":["192.168.7.5"],"hidden":false}`, 200, admin)
+	if l := s.netmapManual(); len(s.netmapHidden()) != 1 || !slices.Contains(l, "192.168.7.5") {
+		t.Errorf("не вернулось: %v", l)
 	}
 
 	// остановка сохраняет прежнюю карту
@@ -171,5 +188,25 @@ func TestNetmapSchedule(t *testing.T) {
 	}
 	if !(netmapSchedule{}).after(time.Now()).IsZero() {
 		t.Error("без расписания")
+	}
+}
+
+// Удалённое узнаём по MAC: адрес мог перейти к другому компьютеру.
+func TestHiddenMatch(t *testing.T) {
+	m := &netmap.Map{Nodes: []*netmap.Node{{ID: "10.0.0.5", MAC: "aa"}, {ID: "10.0.0.6", MAC: "bb"}, {ID: "10.0.0.7"}, {ID: "net:10.0.0.0/24", Type: "net"}}}
+	for _, c := range []struct {
+		h    hiddenNode
+		want string
+	}{
+		{hiddenNode{ID: "10.0.0.5", MAC: "aa"}, "10.0.0.5"},
+		{hiddenNode{ID: "10.0.0.5", MAC: "bb"}, "10.0.0.6"},
+		{hiddenNode{ID: "10.0.0.5", MAC: "cc"}, ""},
+		{hiddenNode{ID: "10.0.0.7", MAC: "cc"}, "10.0.0.7"},
+		{hiddenNode{ID: "10.0.0.6"}, "10.0.0.6"},
+		{hiddenNode{ID: "net:10.0.0.0/24"}, ""},
+	} {
+		if got := strings.Join(hiddenIDs(m, []hiddenNode{c.h}), ","); got != c.want {
+			t.Errorf("%+v: %q", c.h, got)
+		}
 	}
 }

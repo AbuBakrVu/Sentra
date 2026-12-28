@@ -9,7 +9,7 @@ RUN npm run build
 # --- агенты и сервер ---
 # Debian-образ: gcc для SQLite уже внутри. Пакеты через apk не ставим намеренно:
 # dl-cdn.alpinelinux.org в некоторых сетях закрыт, и установка на нём падала.
-FROM golang:1.24-bookworm AS go
+FROM golang:1.27-bookworm AS go
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY vendor/ vendor/

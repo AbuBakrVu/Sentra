@@ -99,7 +99,8 @@ func (m *Map) Around(ip string, checked, switches []*Device, known []Known) *Map
 	return Build(nil, list, known)
 }
 
-func (m *Map) at(ip string) *Node {
+// At находит точку по любому её адресу.
+func (m *Map) At(ip string) *Node {
 	for _, n := range m.Nodes {
 		if n.IP == ip || slices.Contains(n.IPs, ip) {
 			return n
@@ -120,10 +121,10 @@ func (m *Map) byID(id string) *Node {
 // Insert ставит на карту одно проверенное устройство: from — карта вокруг него.
 // Возвращает точку, которой оно стало, и нашлось ли ей новое место.
 func (m *Map) Insert(ip string, from *Map) (*Node, bool) {
-	fresh, n := from.at(ip), m.at(ip)
+	fresh, n := from.At(ip), m.At(ip)
 	if n == nil && fresh != nil && fresh.IP != ip {
 		// ещё один адрес устройства, которое уже есть на карте
-		if n = m.at(fresh.IP); n != nil {
+		if n = m.At(fresh.IP); n != nil {
 			n.IPs = append(n.IPs, ip)
 		}
 	}

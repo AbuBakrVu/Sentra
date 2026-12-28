@@ -1,0 +1,19 @@
+.term { height: 100dvh; display: flex; flex-direction: column; }
+.term > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+.term > header span { color: var(--ink-2); font-size: 14px; }
+.term > header .term-state { margin-left: auto; }
+.term > header .btn { font-size: 14px; }
+.term > .banner { margin: 0; border-radius: 0; }
+/* консоль тёмная в любой теме */
+.term-box { flex: 1; min-height: 0; padding: 8px 0 8px 10px; background: #0F1113; }
+.term-box[hidden] { display: block; position: absolute; visibility: hidden; inset: 60px 0 0; }
+.term-box .xterm { height: 100%; }
+.term-box .xterm-viewport { background: transparent !important; }
+.term main { flex: 1; overflow: auto; display: grid; place-items: center; padding: 20px 16px; }
+.term main .card { width: min(440px, 100%); }
+.term main h1 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
+.term main p { margin: 0; }
+.term main section { display: grid; gap: 14px; }
+.term main .toolbar { margin: 0; justify-self: start; }
+.term .term-port { width: 120px; }
+.term-key { padding: 10px 12px; border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font-family: ui-monospace, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }

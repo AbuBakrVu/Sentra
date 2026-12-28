@@ -56,6 +56,11 @@
 .nm-node.over .nm-tile { stroke: var(--accent); stroke-width: 5; }
 .nm-node.dragged { cursor: grabbing; }
 .nm-only { margin: 0; }
+.nm-remove { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.nm-remove p { margin: 8px 0 0; }
+.nm-marked { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.nm-pick { width: 40px; }
+.nm-pick input { width: 17px; height: 17px; margin: 0; vertical-align: middle; accent-color: var(--night); }
 
 .nm-run > div { display: flex; align-items: center; gap: 12px; }
 .nm-run .btn { margin-left: auto; }

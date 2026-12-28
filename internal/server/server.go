@@ -49,6 +49,7 @@ type Server struct {
 	inet       *inetPoller
 	guest      *guestPoller
 	netmap     *netmapper
+	term       terminals
 }
 
 const offlineAfter = 3 * time.Minute
@@ -138,7 +139,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PUT /api/netmap/schedule", s.engineer(s.putNetmapSchedule))
 	m.HandleFunc("POST /api/netmap/networks", s.engineer(s.findNetworks))
 	m.HandleFunc("POST /api/netmap/devices", s.engineer(s.probeNetmapDevice))
-	m.HandleFunc("DELETE /api/netmap/nodes/{id}", s.engineer(s.removeNetmapNode))
+	m.HandleFunc("POST /api/netmap/hidden", s.admin(s.hideNetmapNodes))
+	m.HandleFunc("GET /api/netmap/nodes/{id}/terminal", s.engineer(s.terminal))
 	m.HandleFunc("PATCH /api/netmap/nodes", s.engineer(s.patchNetmap))
 	m.HandleFunc("DELETE /api/netmap/layout", s.engineer(s.resetNetmapLayout))
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {

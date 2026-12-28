@@ -34,7 +34,7 @@ func (s *Server) setNetmapManual(ips []string) error {
 
 // probeNetmapDevice проверяет один адрес. С add — ещё и оставляет его на карте
 // навсегда, без add — обновляет сведения об устройстве, которое на ней уже есть.
-func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *User) {
+func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, u *User) {
 	var in struct {
 		IP  string `json:"ip"`
 		Add bool   `json:"add"`
@@ -94,6 +94,14 @@ func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *Us
 		httpErr(w, 404, "Устройства уже нет на карте, обновите страницу")
 		return
 	}
+	hidden := s.netmapHidden()
+	if in.Add && !u.can(roleAdmin) {
+		// ниже адрес может оказаться и новым устройством, но тогда он не скрыт
+		if n := m.At(ip); n != nil && slices.Contains(hiddenIDs(m, hidden), n.ID) {
+			httpErr(w, 403, "Это устройство удалил с карты администратор, вернуть его может только он")
+			return
+		}
+	}
 	n, placed := m.Insert(ip, m.Around(ip, devices, switches, cfg.Known))
 	if in.Add {
 		list := s.netmapManual()
@@ -108,6 +116,10 @@ func (s *Server) probeNetmapDevice(w http.ResponseWriter, r *http.Request, _ *Us
 			}
 		}
 		n.Manual = true
+		if err := s.showNetmapNodes(hidden, n); err != nil {
+			httpErr(w, 500, "Не удалось сохранить карту")
+			return
+		}
 	}
 	raw, err := json.Marshal(m)
 	if err == nil {
