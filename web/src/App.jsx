@@ -159,6 +159,8 @@ function EquipmentNav() {
 function TopNav({ path, user, logout, canManage }) {
   const open = useOpenCount()
   const [menu, setMenu] = usePop('.me-user')
+  // счётчик виден и тогда, когда открыта другая вкладка
+  useEffect(() => { document.title = open > 0 ? `(${open}) Sentra` : 'Sentra' }, [open])
   const inet = path === '/internet' || path === '/hosts/internet'
   const isOn = (to) => (to === '/internet' ? inet : to === '/' ? path === '/' || (path.startsWith('/hosts/') && !inet) : path === to)
   return (

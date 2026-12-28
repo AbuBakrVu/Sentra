@@ -7,9 +7,9 @@ import AvailabilityBar, { avText, avTone, hadProblems, pctText, pctTone } from '
 import Fresh from '../Fresh.jsx'
 import { inetStatusText, lossText, ms, wanTitle } from './Internet.jsx'
 import { SizePicker } from '../scale.jsx'
+import ProblemBoard, { BoardSwitch, Summary, readBoard } from './ProblemBoard.jsx'
 
 const order = { critical: 0, offline: 1, warning: 2, waiting: 3, ok: 4, stopped: 5 }
-const sevText = { 1: 'Внимание', 2: 'Авария' }
 const kindOrder = { 'pve-node': 0, 'pve-qemu': 1, 'pve-lxc': 1, 'vmw-host': 0, 'vmw-vm': 1 }
 
 // Устройство из API виртуализации: Proxmox или VMware. Узел (хост) и машины на нём.
@@ -136,27 +136,11 @@ function fleetDays(hosts) {
   return out
 }
 
-function Stat({ title, value, sub, featured, state, tone = '', to, onClick, children }) {
-  const arrow = <Icon name="arrow" size={18} />
-  return (
-    <div className={`stat${featured ? ' featured' : ''}${state ? ` is-${state}` : ''}`}>
-      <div className="stat-head">
-        <h2>{title}</h2>
-        {to ? <Link to={to} className="arrow-btn" aria-label={`Открыть: ${title}`}>{arrow}</Link>
-          : <button className="arrow-btn" onClick={onClick} aria-label={`Показать: ${title}`}>{arrow}</button>}
-      </div>
-      <div className={`stat-val ${tone}`}>{value}</div>
-      <p>{sub}</p>
-      {children}
-    </div>
-  )
-}
-
-function since(unix) {
+export function since(unix) {
   const s = Math.max(0, Math.round(Date.now() / 1000 - unix))
   if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} мин`
-  if (s < 86400) return `${Math.floor(s / 3600)} ч ${Math.floor((s % 3600) / 60)} мин`
-  return `${Math.floor(s / 86400)} дн ${Math.floor((s % 86400) / 3600)} ч`
+  if (s < 86400) return [`${Math.floor(s / 3600)} ч`, s % 3600 >= 60 && `${Math.floor((s % 3600) / 60)} мин`].filter(Boolean).join(' ')
+  return [`${Math.floor(s / 86400)} дн`, s % 86400 >= 3600 && `${Math.floor((s % 86400) / 3600)} ч`].filter(Boolean).join(' ')
 }
 
 function maintUntil(h) {
@@ -649,6 +633,7 @@ export default function Overview({ canManage }) {
   const inet = all?.find((h) => h.kind === 'inet' && (h.status !== 'stopped' || h.wan_channels?.length > 0))
   const [filter, setFilter] = useState('all')
   const [viewMode, setViewMode] = useState(readView)
+  const [board, setBoard] = useState(readBoard)
   const [showStopped, setShowStopped] = useState(() => { try { return localStorage.getItem('sentra.stopped') === '1' } catch { return false } })
   const [openGroups, setOpenGroups] = useState(readOpenGroups)
   const [sort, setSort] = useState(null)
@@ -696,7 +681,6 @@ export default function Overview({ canManage }) {
     .map((g) => ({ g, shown: g.items.filter((h) => inFilter.has(h.id)) }))
     .filter(({ g, shown }) => shown.length > 0 || (filter === 'all' && g.key !== 'ping' && g.items.length >= COMPACT_FROM))
   const stopped = hosts.filter((h) => h.status === 'stopped').length
-  const offline = hosts.filter((h) => h.status === 'offline').length
   const online = hosts.filter((h) => h.online && h.status !== 'stopped').length
   const active = hosts.length - stopped
   const avg = avgPct(hosts)
@@ -707,60 +691,27 @@ export default function Overview({ canManage }) {
   const days = fleetDays(hosts)
   const badDays = days.filter((d) => d === 'down').length
   const v = verdict(open)
-  // в больших группах проблемы и так видны в карточке узла
-  const hasCards = allGroups.some(({ g }) => g.key !== 'ping' && g.items.length >= COMPACT_FROM)
   const showDevices = (f) => { setFilter(f); document.getElementById('devices')?.scrollIntoView({ behavior: 'smooth' }) }
 
   return (
     <>
       <div className={`page-head verdict v-${v.tone}`}>
         <div>
-          <h1 className="headline">{v.title}</h1>
-          <p className="lead">
-            {v.text || `На связи ${online} из ${active} ${plural(active, 'устройства', 'устройств', 'устройств')}${inet ? (inet.status === 'ok' ? ', интернет работает' : inet.status === 'waiting' ? ', интернет проверяется' : '') : ''}.`}
-          </p>
+          <h1 className="headline pb-title">{!open.length ? v.title : <>
+            {crit > 0 && <span className="c">{crit} {plural(crit, 'авария', 'аварии', 'аварий')}</span>}
+            {crit > 0 && warn > 0 && ', '}
+            {warn > 0 && <span className="w">{warn} {plural(warn, 'предупреждение', 'предупреждения', 'предупреждений')}</span>}</>}</h1>
+          {!open.length && <p className="lead">Аварий и предупреждений нет</p>}
         </div>
         <div className="head-side">
+          {open.length > 0 && <><Link to="/problems" className="more-link">Все проблемы</Link><BoardSwitch value={board} set={setBoard} /></>}
           <Fresh at={checkedAt?.getTime()} />
           {error && <span className="inline-error">Не удалось обновить: {error}</span>}
         </div>
       </div>
 
-      <div className="stats">
-        <Stat featured state={crit ? 'crit' : open.length ? 'warn' : ''} title="Проблемы сейчас" value={open.length} to="/problems"
-          sub={open.length ? `${crit} ${plural(crit, 'авария', 'аварии', 'аварий')} · ${warn} ${plural(warn, 'предупреждение', 'предупреждения', 'предупреждений')}` : 'аварий и предупреждений нет'} />
-        <Stat title="Нет связи" value={offline} tone={offline ? 'bad' : ''} onClick={() => showDevices('now')}
-          sub={offline ? 'устройства без связи' : 'все устройства отвечают'} />
-        <Stat state={online ? 'ok' : ''} title="На связи" value={<>{online}<small> из {active}</small></>} onClick={() => showDevices('all')}
-          sub={stopped ? `ещё ${stopped} ${plural(stopped, 'машина выключена', 'машины выключены', 'машин выключено')}` : 'выключенных машин нет'} />
-        <Stat title="Доступность за 30 дней" value={young ? <span className="few">мало данных</span> : pctText(avg)} tone={pctTone(avg)} onClick={() => showDevices('past')}
-          sub={young ? 'процент появится через сутки наблюдения' : badDays ? `${badDays} ${plural(badDays, 'день', 'дня', 'дней')} с простоем хотя бы одного устройства` : 'ни одного дня с простоем'}>
-          <div className="av-cells stat-days" role="img" aria-label={`Сводка по дням: дней с простоем ${badDays}`}>
-            {days.map((d, i) => <span key={i} className={`av-cell av-${d}`} />)}
-          </div>
-        </Stat>
-      </div>
-
-      {inet && <InetStrip h={inet} />}
-
-      {open.length > 0 && !(viewMode === 'tiles' && hasCards) && (
-        <section className="card attn" aria-labelledby="attn-h">
-          <div className="card-head">
-            <h2 id="attn-h">Требуют внимания</h2>
-            <Link to="/problems" className="more-link">Все проблемы →</Link>
-          </div>
-          <div className="probs">
-            {open.slice(0, 5).map((p) => (
-              <Link key={p.id} to={`/hosts/${p.host.id}`} className="prob">
-                <span className={`badge s-${p.severity === 2 ? 'critical' : 'warning'}`}>{sevText[p.severity]}</span>
-                <span><b>{p.host.name}</b>: {p.title}{p.ack_by && <span className="muted">. В работе у {p.ack_by}{p.ack_comment ? `: ${p.ack_comment}` : ''}</span>}</span>
-                <span className="muted nowrap">{since(p.opened_at)}</span>
-              </Link>
-            ))}
-            {open.length > 5 && <Link to="/problems" className="prob more">Ещё {open.length - 5}</Link>}
-          </div>
-        </section>
-      )}
+      {open.length > 0 && <ProblemBoard view={board} open={open} hosts={sorted} inet={inet} />}
+      <Summary online={online} active={active} stopped={stopped} inet={inet} pct={avg} young={young} badDays={badDays} show={showDevices} />
 
       <div className="dev-head" id="devices">
         <h2>Устройства</h2>
