@@ -237,18 +237,17 @@ func (s *Server) collectSNMP(ctx context.Context, d *SNMPDevice) error {
 	if snap.MemTotal > 0 {
 		meta["maxmem"] = snap.MemTotal
 	}
-	id, err := s.st.UpsertPVEHost(d.ID, "dev", kindSNMP, name, now.Unix(), nil, meta)
+	id, err := s.st.UpsertPVEHost(d.ID, "dev", kindSNMP, name, now.Unix(), summarize(samples), meta)
 	if err != nil {
 		return err
 	}
-	if len(samples) > 0 {
-		if err := s.vm.Import(ctx, id, now.UnixMilli(), samples); err != nil {
-			return err
-		}
-	}
-	s.st.UpsertPVEHost(d.ID, "dev", kindSNMP, name, now.Unix(), summarize(samples), meta)
 	if h, err := s.st.Host(id); err == nil {
 		s.eng.Eval(h, now)
+	}
+	if len(samples) > 0 {
+		if err := s.vm.importAll(ctx, now.UnixMilli(), []hostSamples{{id, samples}}); err != nil {
+			log.Printf("snmp %s: метрики не сохранены: %v", d.Name, err) // само устройство ответило
+		}
 	}
 	s.st.SNMPResult(d.ID, true, "")
 	return nil

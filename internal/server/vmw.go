@@ -208,19 +208,17 @@ func (s *Server) collectVMW(ctx context.Context, src *VMWSource) error {
 	sum := map[string]any{"hosts": 0, "vms": 0, "running": 0}
 	inc := func(k string) { sum[k] = sum[k].(int) + 1 }
 
+	var batch []hostSamples
 	save := func(extID, kind, name string, meta map[string]any, samples []proto.Sample) error {
 		seen[extID] = true
 		meta["pve_name"] = name // имя из источника: пока пользователь его не менял, обновляем
-		id, err := s.st.UpsertPVEHost(src.ID, extID, kind, name, now.Unix(), nil, meta)
+		id, err := s.st.UpsertPVEHost(src.ID, extID, kind, name, now.Unix(), summarize(samples), meta)
 		if err != nil {
 			return fmt.Errorf("сохранение %s: %w", extID, err)
 		}
 		if len(samples) > 0 {
-			if err := s.vm.Import(ctx, id, ts, samples); err != nil {
-				return fmt.Errorf("хранилище метрик: %w", err)
-			}
+			batch = append(batch, hostSamples{id, samples})
 		}
-		s.st.UpsertPVEHost(src.ID, extID, kind, name, now.Unix(), summarize(samples), meta)
 		if h, err := s.st.Host(id); err == nil {
 			s.eng.Eval(h, now)
 		}
@@ -334,6 +332,8 @@ func (s *Server) collectVMW(ctx context.Context, src *VMWSource) error {
 		}
 	}
 
+	importErr := s.vm.importAll(ctx, ts, batch)
+
 	known := s.st.PVEHostIDs(src.ID)
 	if sum["vms"].(int) == 0 && hadVMWMachines(known) {
 		// Хосты видны, а машин нет ни одной: скорее права выданы без наследования,
@@ -354,6 +354,9 @@ func (s *Server) collectVMW(ctx context.Context, src *VMWSource) error {
 				s.eng.Eval(h, now)
 			}
 		}
+	}
+	if importErr != nil {
+		return importErr
 	}
 	s.st.VMWResult(src.ID, true, "", sum)
 	return nil

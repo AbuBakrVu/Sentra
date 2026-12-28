@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -341,11 +342,6 @@ func (s *Server) agentMetrics(w http.ResponseWriter, r *http.Request) {
 	if b.Timestamp > now+60_000 || b.Timestamp < now-3_600_000 {
 		b.Timestamp = now
 	}
-	if err := s.vm.Import(r.Context(), id, b.Timestamp, b.Samples); err != nil {
-		log.Printf("запись метрик хоста %s: %v", id, err)
-		httpErr(w, 503, "хранилище метрик недоступно")
-		return
-	}
 	last := summarize(b.Samples)
 	if osName == "windows" {
 		summarizeWindows(last, b.Samples)
@@ -357,6 +353,12 @@ func (s *Server) agentMetrics(w http.ResponseWriter, r *http.Request) {
 		log.Printf("обновление хоста %s: %v", id, err)
 	} else if h, err := s.st.Host(id); err == nil {
 		s.eng.Eval(h, time.Now())
+	}
+	// Графики — в последнюю очередь: сбой хранилища метрик не значит, что агент молчит.
+	if err := s.vm.Import(r.Context(), id, b.Timestamp, b.Samples); err != nil {
+		log.Printf("запись метрик хоста %s: %v", id, err)
+		httpErr(w, 503, "хранилище метрик недоступно")
+		return
 	}
 	w.WriteHeader(204)
 }
@@ -608,6 +610,11 @@ func view(h *Host, open []*Problem) hostView {
 	return v
 }
 
+// hasDown — связи с устройством не было ещё до перерыва в наблюдении.
+func hasDown(open []*Problem) bool {
+	return slices.ContainsFunc(open, func(p *Problem) bool { return p.Kind == "down" })
+}
+
 // views добавляет к устройствам открытые проблемы и доступность за 30 дней.
 func (s *Server) views(hs []*Host) ([]hostView, error) {
 	now := time.Now()
@@ -633,6 +640,10 @@ func (s *Server) views(hs []*Host) ([]hostView, error) {
 			}
 		}
 		v := view(h, open)
+		if s.eng.settling(h, now) && !hasDown(open) {
+			// Sentra только что запустилась: устройство ещё не успело ответить
+			v.Status, v.Online, v.Issues = "waiting", false, []string{}
+		}
 		if h.Kind == "inet" {
 			cfg := s.inetConfig()
 			if !cfg.Enabled {
