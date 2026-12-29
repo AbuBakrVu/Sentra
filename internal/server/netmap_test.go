@@ -120,11 +120,32 @@ func TestNetmap(t *testing.T) {
 	if b := do(s.resetNetmapLayout, "DELETE", "", 200, admin); !strings.Contains(b, "ether5") {
 		t.Errorf("сброс раскладки снял ручное подключение: %s", b)
 	}
+	// подпись и порты линии
+	for _, bad := range []string{`{"a":"10.9.9.9","b":"10.9.9.9","label":"x"}`, `{"a":"10.9.9.9","b":"192.168.7.1","label":"` + strings.Repeat("я", 101) + `"}`,
+		`{"a":"10.9.9.9","b":"192.168.7.1","a_port":"` + strings.Repeat("1", 41) + `"}`} {
+		do(s.putNetmapLink, "PUT", bad, 400, admin)
+	}
+	do(s.putNetmapLink, "PUT", `{"a":"10.9.9.9","b":"1.1.1.1","label":"x"}`, 404, admin)
+	if b := do(s.putNetmapLink, "PUT", `{"a":"192.168.7.1","b":"10.9.9.9","label":" Оптика \n 10G ","a_port":"1","b_port":"3"}`, 200, admin); !strings.Contains(b, `"Оптика 10G"`) || strings.Contains(b, "ether5") {
+		t.Errorf("подпись линии: %s", b)
+	}
+	do(s.putNetmapLink, "PUT", `{"a":"10.9.9.9","b":"192.168.7.1","label":"Резерв","a_port":"3"}`, 200, admin) // та же линия с другого конца
+	if l := s.netmapLinks(); len(l) != 1 || l[0].Label != "Резерв" || l[0].BPort != "" {
+		t.Errorf("линия раздвоилась: %+v", l)
+	}
 	s.netmap.scan = scan
 	do(s.startNetmap, "POST", `{"networks":["192.168.7.0/24"]}`, 202, admin)
 	wait()
 	if b := do(s.getNetmap, "GET", "", 200, admin); !strings.Contains(b, `"10.9.9.9"`) || !strings.Contains(b, `"10.9.9.8"`) {
 		t.Errorf("ручные устройства пропали после сканирования: %s", b)
+	}
+
+	if b := do(s.getNetmap, "GET", "", 200, viewer); !strings.Contains(b, `"label":"Резерв"`) {
+		t.Errorf("подпись пропала после сканирования: %s", b)
+	}
+	do(s.putNetmapLink, "PUT", `{"a":"192.168.7.1","b":"10.9.9.9"}`, 200, admin)
+	if l := s.netmapLinks(); len(l) != 0 {
+		t.Errorf("пустая правка осталась: %+v", l)
 	}
 
 	// удалённое администратором не возвращается после сканирования
