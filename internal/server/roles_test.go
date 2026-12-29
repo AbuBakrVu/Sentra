@@ -71,14 +71,14 @@ func TestRoleMatrix(t *testing.T) {
 		roleViewer: {"GET /api/me", "GET /api/hosts", "GET /api/problems", "GET /api/inet", "GET /api/inet/wan", "GET /api/inet/outages",
 			"GET /api/inet/report.csv", "GET /api/netmap", "GET /api/hosts/x"},
 		roleOperator: {"POST /api/problems/1/ack"},
-		roleEngineer: {"PATCH /api/hosts/x", "PUT /api/hosts/x/port-names", "DELETE /api/hosts/x", "GET /api/hosts/x/windows-events",
+		roleEngineer: {"GET /api/hosts/x/credentials", "PUT /api/hosts/x/credentials", "DELETE /api/hosts/x/credentials", "POST /api/hosts/x/credentials/reveal",
+			"GET /api/2fa", "POST /api/2fa/setup", "POST /api/2fa/confirm", "POST /api/2fa/disable",
+			"PATCH /api/hosts/x", "PUT /api/hosts/x/port-names", "DELETE /api/hosts/x", "GET /api/hosts/x/windows-events",
 			"POST /api/hosts/x/maintenance", "GET /api/pve", "POST /api/pve", "DELETE /api/pve/x", "POST /api/pve/x/trust",
 			"GET /api/vmware", "POST /api/vmware", "DELETE /api/vmware/x", "POST /api/vmware/x/trust", "GET /api/snmp", "POST /api/snmp",
 			"PUT /api/snmp/x", "DELETE /api/snmp/x", "POST /api/ip", "POST /api/services", "GET /api/pbs", "POST /api/pbs", "PUT /api/inet",
 			"POST /api/netmap/scan", "DELETE /api/netmap/scan", "PUT /api/netmap/schedule", "POST /api/netmap/networks",
-			"GET /api/netmap/nodes/x/terminal", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll",
-			"GET /api/hosts/x/credentials", "PUT /api/hosts/x/credentials", "DELETE /api/hosts/x/credentials", "POST /api/hosts/x/credentials/reveal",
-			"GET /api/2fa", "POST /api/2fa/setup", "POST /api/2fa/confirm", "POST /api/2fa/disable"},
+			"GET /api/netmap/nodes/x/terminal", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll"},
 		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999", "DELETE /api/users/999/2fa"},
 	}
 	for need, list := range routes {
