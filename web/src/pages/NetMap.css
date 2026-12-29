@@ -80,6 +80,12 @@
 .nm-link.on path { stroke: var(--accent); stroke-width: 2.4; }
 .nm-link text { font-size: 10px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .nm-link.on text { fill: var(--accent); font-weight: 600; }
+.nm-link { cursor: pointer; }
+.nm-link path.nm-hit { stroke: transparent; stroke-width: 14; stroke-dasharray: none; }
+.nm-link:hover path:not(.nm-hit) { stroke: var(--accent); }
+.nm-link text.nm-label { font-size: 11px; font-weight: 500; text-anchor: middle; fill: var(--ink); }
+.nm-link.on text.nm-label { fill: var(--accent); font-weight: 600; }
+.nm-panel li .nm-li-label { flex: 1 0 100%; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .nm-link.dim { opacity: 0.35; }
 
 .nm-node { cursor: pointer; color: var(--nav-ink); }
@@ -159,3 +165,4 @@
   .nm-add label { flex-wrap: wrap; gap: 4px; }
   .nm-add input, .nm-add .nm-port, .nm-add select { width: 100%; max-width: none; }
 }
+.nm-panel header + ul { margin-top: 10px; }
