@@ -92,17 +92,13 @@
 .nm-node.dim { opacity: 0.28; }
 .nm-node:focus { outline: none; }
 .nm-node:focus-visible .nm-tile { stroke: var(--focus); stroke-width: 3; }
-.nm-tile { fill: var(--map-tile); stroke: var(--map-tile-line); stroke-width: 1.4; }
+/* подложка закрывает линии под рисунком, рамка появляется при выборе и неполадках */
+.nm-tile { fill: var(--surface); stroke: var(--surface); stroke-width: 1.4; }
 .nm-node:hover .nm-tile { stroke: var(--accent); }
-.nm-node.t-router, .nm-node.t-firewall, .nm-node.t-switch { color: var(--on-night); }
-.nm-node.t-router .nm-tile, .nm-node.t-firewall .nm-tile, .nm-node.t-switch .nm-tile { fill: var(--night); stroke: var(--night); }
-.nm-node.t-hypervisor, .nm-node.t-server, .nm-node.t-ap, .nm-node.t-nas { color: var(--accent); }
-.nm-node.t-hypervisor .nm-tile, .nm-node.t-server .nm-tile, .nm-node.t-ap .nm-tile, .nm-node.t-nas .nm-tile { fill: var(--brand-bg); stroke: var(--map-brand-line); }
 .nm-node.s-silent .nm-tile { stroke-dasharray: 4 3; stroke: var(--map-silent); }
 .nm-node.s-gone { opacity: 0.5; }
 .nm-node.s-gone .nm-tile { fill: var(--surface); stroke-dasharray: 2 4; stroke: var(--map-silent); }
 .nm-node.s-gone.sel { opacity: 1; }
-.nm-node.s-virtual .nm-tile { fill: var(--surface); stroke: none; }
 .nm-node.s-offline .nm-tile, .nm-node.s-critical .nm-tile { stroke: var(--crit); stroke-width: 3; }
 .nm-node.s-warning .nm-tile { stroke: #D9A02B; stroke-width: 3; }
 .nm-node.sel .nm-tile, .nm-node.hit .nm-tile { stroke: var(--map-sel); stroke-width: 3; }

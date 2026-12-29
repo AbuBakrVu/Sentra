@@ -1,0 +1,37 @@
+/* Цвета корпусов одинаковы в обеих темах, меняется только контур. */
+:root { --art-line: #2B3138; }
+html[data-theme="dark"] { --art-line: #0A0B0C; }
+.art-defs { position: absolute; }
+:where(.artg) :is(path, rect, circle, ellipse) { stroke: var(--art-line); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.artg .a-body { fill: #D5DADF; }
+.artg .a-top { fill: #F1F3F5; }
+.artg .a-side { fill: #98A1AA; }
+.artg .a-dark { fill: #3B434C; }
+.artg .a-hole { fill: #5C6670; stroke-width: 1; }
+.artg .a-paper { fill: #FFFFFF; }
+.artg .a-screen { fill: #4FB0F5; stroke-width: 1; }
+.artg .a-shine { fill: #FFFFFF; opacity: 0.22; stroke: none; }
+.artg .a-port { fill: #5BD06A; stroke: none; }
+.artg .a-key { fill: #5C6670; stroke: none; }
+.artg .a-led { fill: #41C95A; stroke: none; }
+.artg .a-alarm { fill: #E5484D; stroke: none; }
+.artg .a-on { fill: none; stroke: #41C95A; stroke-width: 2.4; }
+.artg .a-slot { fill: none; stroke: #7B8590; stroke-width: 1.8; }
+.artg .a-slot-l { fill: none; stroke: #8D97A1; stroke-width: 1.8; }
+.artg .a-blue { fill: #4A97EA; }
+.artg .a-blue-d { fill: #2968B4; }
+.artg .a-arrow { fill: none; stroke: #FFFFFF; stroke-width: 2.6; }
+.artg .a-brick { fill: #D9694A; }
+.artg .a-mortar { fill: none; stroke: #F6D9CE; stroke-width: 1.5; }
+.artg .a-shield { fill: #2F7DE1; }
+.artg .a-wave { fill: none; stroke: #3E9BF0; stroke-width: 3.6; }
+.artg .a-cube-t { fill: #A9D6FF; }
+.artg .a-cube-l { fill: #4A97EA; }
+.artg .a-cube-r { fill: #2968B4; }
+.artg .a-vm { fill: #EAF4FE; stroke: #4A97EA; stroke-width: 2.4; stroke-dasharray: 5 3.6; }
+.artg .a-vm-bar { stroke: #4A97EA; stroke-width: 1.6; }
+.artg .a-dots { stroke: #4A97EA; stroke-width: 3; }
+.artg .a-arm { fill: none; stroke: #98A1AA; stroke-width: 5; }
+.artg .a-lens { fill: #4FB0F5; }
+.artg .a-cloud { fill: #EDF3F9; stroke: #3E8FEA; stroke-width: 2.6; }
+.artg .a-ask { fill: none; stroke: #3B434C; stroke-width: 3.2; }
