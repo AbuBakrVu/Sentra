@@ -278,7 +278,13 @@ func (s *Server) findNetworks(w http.ResponseWriter, r *http.Request, _ *User) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sys, list, err := snmp.ReadNetworks(ctx, t.addr, t.auth)
+			// шлюз может понимать только SNMPv1
+			var sys snmp.System
+			var list []snmp.RouterNet
+			auth, err := snmp.Detect(ctx, t.addr, t.auth)
+			if err == nil {
+				sys, list, err = snmp.ReadNetworks(ctx, t.addr, auth)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {

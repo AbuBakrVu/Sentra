@@ -445,7 +445,7 @@ function snmpFacts(h, m) {
   return [
     ['Тип', 'Устройство по SNMP'],
     ['Производитель', meta.vendor],
-    ['Адрес', meta.addr && `${meta.addr.replace(/:161$/, '')}, SNMP${meta.snmp_version === '3' ? 'v3' : 'v2c'}`],
+    ['Адрес', meta.addr && `${meta.addr.replace(/:161$/, '')}, SNMPv${meta.snmp_version || '2c'}`],
     ['Имя в SNMP', meta.sys_name],
     ['Описание из SNMP', meta.sys_descr],
     ['Местоположение', meta.location],

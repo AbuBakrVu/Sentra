@@ -39,7 +39,7 @@ function OtherSteps() {
   return (
     <ul className="howto">
       <li><b>MikroTik:</b> IP › SNMP › Enabled. Для v3: Communities › Add, Security: private, Authentication SHA1, Encryption AES, Addresses: <code>{boxAddr}/32</code>.</li>
-      <li><b>Коммутатор или маршрутизатор:</b> включите SNMP-агент, создайте пользователя v3 только на чтение (или community v2c) и разрешите доступ с адреса <code>{boxAddr}</code>.</li>
+      <li><b>Коммутатор или маршрутизатор:</b> включите SNMP-агент, создайте пользователя v3 только на чтение (или community v2c, на старых моделях v1) и разрешите доступ с адреса <code>{boxAddr}</code>.</li>
       <li><b>Linux-сервер</b> лучше подключить <Link to="/add/linux">агентом Sentra</Link>: он собирает больше и не требует настройки snmpd.</li>
     </ul>
   )
@@ -66,7 +66,7 @@ function Devices({ reloadKey, onEdit }) {
         {list.map((d) => {
           const failing = !!d.last_error
           const a = d.auth || {}
-          const how = a.version === '3' ? `SNMPv3, ${a.user}${a.auth_proto ? `, ${a.auth_proto}` : ''}${a.priv_proto ? `/${a.priv_proto}` : ''}` : 'SNMPv2c'
+          const how = a.version === '3' ? `SNMPv3, ${a.user}${a.auth_proto ? `, ${a.auth_proto}` : ''}${a.priv_proto ? `/${a.priv_proto}` : ''}` : `SNMPv${a.version || '2c'}`
           return (
             <li key={d.id} className={failing ? 'src failing' : 'src'}>
               <div className="src-main">
@@ -97,8 +97,10 @@ function AccessFields({ f, setF }) {
       </label>
       <div className="toolbar" role="group" aria-label="Версия SNMP" style={{ justifySelf: 'start' }}>
         <button type="button" className={v3 ? 'seg active' : 'seg'} onClick={() => setF({ ...f, version: '3' })}>SNMPv3</button>
-        <button type="button" className={!v3 ? 'seg active' : 'seg'} onClick={() => setF({ ...f, version: '2c' })}>SNMPv2c</button>
+        <button type="button" className={f.version === '2c' ? 'seg active' : 'seg'} onClick={() => setF({ ...f, version: '2c' })}>SNMPv2c</button>
+        <button type="button" className={f.version === '1' ? 'seg active' : 'seg'} onClick={() => setF({ ...f, version: '1' })}>SNMPv1</button>
       </div>
+      {f.version === '1' && <p className="muted small">Только для старых устройств, которые не умеют v2c и v3. Опрос медленнее, а на портах быстрее 1 Гбит/с трафик может считаться неточно.</p>}
       {v3 ? (
         <>
           <label>Имя пользователя
@@ -274,7 +276,7 @@ export default function AddSNMP({ initialDevice = 'ideco' }) {
       <details className="help">
         <summary>Если что-то пошло не так</summary>
         <ul>
-          <li><b>Устройство не отвечает</b>: SNMP выключен, адрес <code>{boxAddr}</code> не добавлен в доверенные, или UDP-порт 161 закрыт между коробкой и устройством. Ошибку пароля по SNMP устройство часто не сообщает, а просто молчит: проверьте и пароль.</li>
+          <li><b>Устройство не отвечает</b>: SNMP выключен, адрес <code>{boxAddr}</code> не добавлен в доверенные, или UDP-порт 161 закрыт между коробкой и устройством. Ошибку пароля по SNMP устройство часто не сообщает, а просто молчит: проверьте и пароль, и community. Старые модели отвечают только по SNMPv1.</li>
           <li><b>Неверное имя пользователя или пароль</b>: проверьте, что сохранили настройки на устройстве. Пароль и ключ должны быть не короче 8 символов.</li>
           <li><b>Нет дисков</b>: у многих сетевых устройств их нет в SNMP, это нормально. Процессор, память и интерфейсы всё равно будут.</li>
         </ul>
