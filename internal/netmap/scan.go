@@ -299,11 +299,12 @@ func readTopology(ctx context.Context, d *Device, k Known, auths []snmp.Auth) {
 		tries = append(tries, try{net.JoinHostPort(d.IP, "161"), a})
 	}
 	for _, t := range tries {
-		if _, err := snmp.Identify(ctx, t.addr, t.auth); err != nil {
+		auth, err := snmp.Detect(ctx, t.addr, t.auth)
+		if err != nil {
 			continue
 		}
 		c, cancel := context.WithTimeout(ctx, 90*time.Second)
-		top, err := snmp.ReadTopology(c, t.addr, t.auth)
+		top, err := snmp.ReadTopology(c, t.addr, auth)
 		cancel()
 		if err == nil {
 			d.HasSNMP, d.Topology, d.Alive = true, top, true

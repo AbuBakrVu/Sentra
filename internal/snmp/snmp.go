@@ -1,4 +1,4 @@
-// Package snmp опрашивает сетевые устройства по SNMP v2c и v3: межсетевые
+// Package snmp опрашивает сетевые устройства по SNMP v1, v2c и v3: межсетевые
 // экраны (Ideco NGFW, UserGate), маршрутизаторы, коммутаторы, NAS.
 // Только стандартные MIB, поэтому подходит для любого производителя:
 // SNMPv2-MIB (система), HOST-RESOURCES-MIB (CPU, память, диски),
@@ -23,7 +23,7 @@ import (
 // «подобрать при подключении»: многие устройства (Ideco в их числе) не
 // показывают в интерфейсе, какие алгоритмы используются.
 type Auth struct {
-	Version   string `json:"version"` // "2c" или "3"
+	Version   string `json:"version"` // "1", "2c" или "3"
 	Community string `json:"-"`
 	User      string `json:"user,omitempty"`
 	AuthProto string `json:"auth_proto,omitempty"` // MD5, SHA, SHA-224, SHA-256, SHA-384, SHA-512
@@ -68,7 +68,7 @@ func NormalizeAddr(raw string) (string, error) {
 
 func (a Auth) Validate() error {
 	switch a.Version {
-	case "2c":
+	case "1", "2c":
 		if a.Community == "" {
 			return errors.New("укажите SNMP Community")
 		}
@@ -92,7 +92,7 @@ func (a Auth) Validate() error {
 			return fmt.Errorf("неизвестный алгоритм шифрования %q", a.PrivProto)
 		}
 	default:
-		return errors.New("версия SNMP: 2c или 3")
+		return errors.New("версия SNMP: 1, 2c или 3")
 	}
 	return nil
 }
@@ -107,10 +107,14 @@ func client(ctx context.Context, addr string, a Auth, timeout time.Duration, ret
 		Target: host, Port: uint16(p), Timeout: timeout, Retries: retries,
 		Context: ctx, MaxOids: 30, MaxRepetitions: 25, ExponentialTimeout: false,
 	}
-	if a.Version == "2c" {
+	switch a.Version {
+	case "1":
+		g.Version = gosnmp.Version1
+		g.Community = a.Community
+	case "2c":
 		g.Version = gosnmp.Version2c
 		g.Community = a.Community
-	} else {
+	default:
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
 		usm := &gosnmp.UsmSecurityParameters{UserName: a.User}
@@ -197,6 +201,18 @@ const (
 
 func get(g *gosnmp.GoSNMP, oids ...string) (map[string]gosnmp.SnmpPDU, error) {
 	out := map[string]gosnmp.SnmpPDU{}
+	if g.Version == gosnmp.Version1 {
+		list, err := getV1(g, oids)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range list {
+			if v.Type != gosnmp.Null {
+				out[v.Name] = v
+			}
+		}
+		return out, nil
+	}
 	r, err := g.Get(oids)
 	if err != nil {
 		return nil, friendly(err)
@@ -356,16 +372,21 @@ type Snapshot struct {
 
 func walk(g *gosnmp.GoSNMP, root string) ([]gosnmp.SnmpPDU, error) {
 	var r []gosnmp.SnmpPDU
-	var err error
-	if g.Version == gosnmp.Version1 {
-		r, err = g.WalkAll(root)
-	} else {
-		r, err = g.BulkWalkAll(root)
-	}
+	err := walkEach(g, root, func(v gosnmp.SnmpPDU) error {
+		r = append(r, v)
+		return nil
+	})
 	if err != nil {
 		return nil, friendly(err)
 	}
 	return r, nil
+}
+
+func walkEach(g *gosnmp.GoSNMP, root string, fn gosnmp.WalkFunc) error {
+	if g.Version == gosnmp.Version1 {
+		return walkV1(g, root, fn)
+	}
+	return g.BulkWalk(root, fn)
 }
 
 // table раскладывает обход таблицы: колонка → индекс → значение.

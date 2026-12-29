@@ -32,7 +32,7 @@ const categories = [
       { title: 'MikroTik', detail: 'SNMPv3 или v2c, IP › SNMP', href: '/add/snmp/mikrotik', keywords: 'микротик routeros маршрутизатор роутер' },
       { title: 'UserGate', detail: 'SNMPv3', href: '/add/snmp/usergate', keywords: 'юзергейт фаервол межсетевой экран' },
       { title: 'NAS', detail: 'Synology, QNAP по SNMP', href: '/add/snmp/nas', keywords: 'синолоджи сетевое хранилище nas' },
-      { title: 'Другой коммутатор или роутер', detail: 'Любое устройство со стандартным SNMP', href: '/add/snmp/other', keywords: 'switch router cisco huawei eltex d-link коммутатор маршрутизатор' },
+      { title: 'Другой коммутатор или роутер', detail: 'Любое устройство с SNMP v1, v2c или v3', href: '/add/snmp/other', keywords: 'switch router cisco huawei eltex d-link коммутатор маршрутизатор' },
     ],
   },
   {

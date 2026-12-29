@@ -45,7 +45,7 @@ func ReadNetworks(ctx context.Context, addr string, a Auth) (System, []RouterNet
 	for _, root := range []string{oidIfTable + ".2", oidIfXTable + ".1", oidIPAddrTable + ".2", oidIPAddrTable + ".3",
 		oidCidrRoute, oidInetCidrRoute, oidOldRoute} {
 		var list []gosnmp.SnmpPDU
-		err := g.BulkWalk(root, func(v gosnmp.SnmpPDU) error {
+		err := walkEach(g, root, func(v gosnmp.SnmpPDU) error {
 			if list = append(list, v); len(list) >= routesMax {
 				return errEnough
 			}

@@ -30,6 +30,18 @@ func TestLiveAgent(t *testing.T) {
 	if s.Name == "" || len(s.Ifaces) == 0 || s.MemTotal == 0 {
 		t.Error("неполные данные")
 	}
+	old, err := Poll(ctx, addr, Auth{Version: "1", Community: "public"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Name != s.Name || len(old.Ifaces) != len(s.Ifaces) || old.MemTotal != s.MemTotal || len(old.Disks) != len(s.Disks) || (old.CPU < 0) != (s.CPU < 0) {
+		t.Errorf("v1 собрал не то же, что v2c: %+v", old)
+	}
+	for i := range min(len(old.Ifaces), len(s.Ifaces)) {
+		if a, b := old.Ifaces[i], s.Ifaces[i]; a.Name != b.Name || a.Physical != b.Physical || a.Counters != b.Counters || a.HC {
+			t.Errorf("интерфейс v1 %+v, v2c %+v", a, b)
+		}
+	}
 	for _, u := range []struct{ user, auth, priv string }{{"sentra", "SHA", "AES"}, {"sentra256", "SHA-256", "AES"}, {"sentramd5", "MD5", "DES"}} {
 		got, _, err := Probe(ctx, addr, Auth{Version: "3", User: u.user, AuthPass: "authpass123", PrivPass: "privpass123"})
 		if err != nil {
