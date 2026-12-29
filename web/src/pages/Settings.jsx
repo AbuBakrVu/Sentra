@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { ThemePicker } from '../theme.jsx'
+import { TwoFactorSettings } from './TwoFactor.jsx'
 
-export default function Settings() {
+export default function Settings({ canManage }) {
   const [old, setOld] = useState('')
   const [nw, setNw] = useState('')
   const [nw2, setNw2] = useState('')
@@ -23,6 +24,7 @@ export default function Settings() {
       <h1 className="headline">Настройки</h1>
       <section className="set-theme" aria-labelledby="theme-h"><h2 id="theme-h">Тема</h2><ThemePicker />
         <p className="muted small">Запоминается в этом браузере. На печать всегда уходит светлая.</p></section>
+      {canManage && <TwoFactorSettings />}
       <form className="form" onSubmit={submit}>
         <h2>Сменить пароль</h2>
         <label>Текущий пароль<input type="password" autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} required /></label>

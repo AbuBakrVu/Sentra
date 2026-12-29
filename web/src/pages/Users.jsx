@@ -22,6 +22,9 @@ export default function Users({ me }) {
     if (role === 'admin' && !window.confirm(`Сделать ${u.login} администратором? Он сможет всё, в том числе удалять других пользователей.`)) return
     act(() => api.updateUser(u.id, { role }), `${u.login}: роль изменена на «${roleName(role)}».`)
   }
+  const resetTFA = (u) => {
+    if (window.confirm(`Сбросить двухфакторную проверку для ${u.login}? Это нужно, если пользователь потерял телефон. Он настроит её заново.`)) act(() => api.resetTwoFactor(u.id), `${u.login}: двухфакторная проверка сброшена.`)
+  }
   const remove = (u) => {
     if (window.confirm(`Удалить пользователя ${u.login}? Он сразу потеряет доступ к Sentra. Отменить удаление нельзя.`)) act(() => api.deleteUser(u.id), `Пользователь ${u.login} удалён.`)
   }
@@ -44,6 +47,7 @@ export default function Users({ me }) {
               <td data-label="Последний вход">{u.last_login ? ago(u.last_login) : 'нет данных'}</td>
               <td className="users-act">{!self && <>
                 <button type="button" className="link-btn" onClick={() => { setReset(u); setDone(''); setError('') }}>Новый пароль</button>
+                {u.two_factor && <button type="button" className="link-btn" onClick={() => resetTFA(u)}>Сбросить 2FA</button>}
                 <button type="button" className="link-btn is-crit" onClick={() => remove(u)}>Удалить</button></>}</td>
             </tr>
           })}</tbody></table></div>

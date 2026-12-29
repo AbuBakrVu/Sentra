@@ -11,10 +11,11 @@ type UserInfo struct {
 	User
 	CreatedAt int64 `json:"created_at"`
 	LastLogin int64 `json:"last_login"`
+	TwoFactor bool  `json:"two_factor"`
 }
 
 func (s *Store) Users() ([]UserInfo, error) {
-	rows, err := s.db.Query(`SELECT id, login, role, created_at, last_login FROM users ORDER BY login COLLATE NOCASE`)
+	rows, err := s.db.Query(`SELECT id, login, role, created_at, last_login, totp_secret<>'' FROM users ORDER BY login COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -22,7 +23,7 @@ func (s *Store) Users() ([]UserInfo, error) {
 	out := []UserInfo{}
 	for rows.Next() {
 		var u UserInfo
-		if err := rows.Scan(&u.ID, &u.Login, &u.Role, &u.CreatedAt, &u.LastLogin); err != nil {
+		if err := rows.Scan(&u.ID, &u.Login, &u.Role, &u.CreatedAt, &u.LastLogin, &u.TwoFactor); err != nil {
 			return nil, err
 		}
 		out = append(out, u)

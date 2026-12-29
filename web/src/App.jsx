@@ -86,7 +86,7 @@ export default function App() {
   else if (path === '/internet' || host?.[1] === 'internet') page = <Internet canManage={canManage} />
   else if (host) page = <HostPage key={host[1]} id={host[1]} canManage={canManage} canAck={can(user, 'operator')} />
   else if (catalog) page = <AddEquipment path={path} />
-  else if (path === '/settings') page = <Settings />
+  else if (path === '/settings') page = <Settings canManage={canManage} />
   else if (path === '/users') page = <Users me={user} />
   else if (path === '/problems') page = <Problems canAck={can(user, 'operator')} />
   else if (path === '/map') page = <NetMap canManage={canManage} isAdmin={isAdmin} />

@@ -38,7 +38,11 @@ const testPass = "fixture-password"
 
 func roleServer(t *testing.T) (*roleClient, map[string]int64, *Store) {
 	st := testStore(t)
-	s := &Server{st: st, eng: NewEngine(st), netmap: newNetmapper(), inet: newInetPoller(), pve: newPVEPoller(), vmw: newVMWPoller(),
+	vlt, _, err := openVault(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{st: st, vault: vlt, eng: NewEngine(st), netmap: newNetmapper(), inet: newInetPoller(), pve: newPVEPoller(), vmw: newVMWPoller(),
 		snmp: newSNMPPoller(), guest: newGuestPoller(), loginFails: map[string][]time.Time{}, cfg: Config{DataDir: t.TempDir()}}
 	c := &roleClient{t, s.Handler(), map[string]*http.Cookie{}}
 	ids := map[string]int64{}
@@ -72,8 +76,10 @@ func TestRoleMatrix(t *testing.T) {
 			"GET /api/vmware", "POST /api/vmware", "DELETE /api/vmware/x", "POST /api/vmware/x/trust", "GET /api/snmp", "POST /api/snmp",
 			"PUT /api/snmp/x", "DELETE /api/snmp/x", "POST /api/ip", "POST /api/services", "GET /api/pbs", "POST /api/pbs", "PUT /api/inet",
 			"POST /api/netmap/scan", "DELETE /api/netmap/scan", "PUT /api/netmap/schedule", "POST /api/netmap/networks",
-			"GET /api/netmap/nodes/x/terminal", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll"},
-		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999"},
+			"GET /api/netmap/nodes/x/terminal", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll",
+			"GET /api/hosts/x/credentials", "PUT /api/hosts/x/credentials", "DELETE /api/hosts/x/credentials", "POST /api/hosts/x/credentials/reveal",
+			"GET /api/2fa", "POST /api/2fa/setup", "POST /api/2fa/confirm", "POST /api/2fa/disable"},
+		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999", "DELETE /api/users/999/2fa"},
 	}
 	for need, list := range routes {
 		for _, r := range list {

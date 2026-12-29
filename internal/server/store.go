@@ -123,6 +123,14 @@ var hostColumns = []struct{ name, def string }{
 	{"pve_smbios_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"maint_until", "INTEGER NOT NULL DEFAULT 0"}, // режим обслуживания до (unix)
 	{"maint_comment", "TEXT NOT NULL DEFAULT ''"}, // кто и зачем включил
+	{"note", "TEXT NOT NULL DEFAULT ''"},          // описание, которое ввёл человек
+}
+
+var userColumns = []struct{ name, def string }{
+	{"last_login", "INTEGER NOT NULL DEFAULT 0"},
+	{"totp_secret", "TEXT NOT NULL DEFAULT ''"},  // секрет двухфакторной проверки, зашифрован
+	{"totp_pending", "TEXT NOT NULL DEFAULT ''"}, // новый секрет, пока его не подтвердили кодом
+	{"totp_step", "INTEGER NOT NULL DEFAULT 0"},  // последний использованный код
 }
 
 func migrate(db *sql.DB) error {
@@ -146,13 +154,15 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('users') WHERE name='last_login'`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		if _, err := db.Exec(`ALTER TABLE users ADD COLUMN last_login INTEGER NOT NULL DEFAULT 0`); err != nil {
+	for _, c := range userColumns {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('users') WHERE name=?`, c.name).Scan(&n); err != nil {
 			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE users ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+				return err
+			}
 		}
 	}
 	_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS hosts_ext ON hosts(source_id, ext_id) WHERE source_id != ''`)
@@ -172,6 +182,9 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(problemsSchema); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(credentialsSchema); err != nil {
 		return nil, err
 	}
 	if _, err := db.Exec(windowsSchema); err != nil {
@@ -352,6 +365,7 @@ type Host struct {
 	Meta          map[string]any  `json:"meta"`
 	MaintUntil    int64           `json:"maint_until"`
 	MaintNote     string          `json:"maint_comment"`
+	Note          string          `json:"note,omitempty"`
 }
 
 // RegisterHost создаёт хост или перевыпускает ключ существующему (по machine-id).
@@ -403,7 +417,7 @@ func scanHost(sc interface{ Scan(...any) error }) (*Host, error) {
 	var h Host
 	var inv, lm, ping string
 	var meta string
-	if err := sc.Scan(&h.ID, &h.Name, &inv, &h.LastSeen, &lm, &h.CreatedAt, &h.Kind, &h.SourceID, &meta, &h.MaintUntil, &h.MaintNote, &ping, &h.PVESMBIOSUUID); err != nil {
+	if err := sc.Scan(&h.ID, &h.Name, &inv, &h.LastSeen, &lm, &h.CreatedAt, &h.Kind, &h.SourceID, &meta, &h.MaintUntil, &h.MaintNote, &ping, &h.PVESMBIOSUUID, &h.Note); err != nil {
 		return nil, err
 	}
 	json.Unmarshal([]byte(ping), &h.Ping)
@@ -416,7 +430,7 @@ func scanHost(sc interface{ Scan(...any) error }) (*Host, error) {
 	return &h, nil
 }
 
-const hostCols = `id, name, inventory, last_seen, last_metrics, created_at, kind, source_id, meta, maint_until, maint_comment, ping_result, pve_smbios_uuid`
+const hostCols = `id, name, inventory, last_seen, last_metrics, created_at, kind, source_id, meta, maint_until, maint_comment, ping_result, pve_smbios_uuid, note`
 
 func (s *Store) Hosts() ([]*Host, error) {
 	rows, err := s.db.Query(`SELECT ` + hostCols + ` FROM hosts ORDER BY name COLLATE NOCASE`)
@@ -442,6 +456,10 @@ func (s *Store) Host(id string) (*Host, error) {
 func (s *Store) RenameHost(id, name string) error {
 	_, err := s.db.Exec(`UPDATE hosts SET name=? WHERE id=?`, name, id)
 	return err
+}
+
+func (s *Store) SetHostNote(id, note string) (bool, error) {
+	return s.changed(`UPDATE hosts SET note=? WHERE id=?`, note, id)
 }
 
 func (s *Store) DeleteHost(id string) error {

@@ -34,6 +34,16 @@ func main() {
 		AdminPass: os.Getenv("SENTRA_ADMIN_PASSWORD"),
 		Version:   version,
 	}
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 || os.Args[1] != "reset-2fa" {
+			log.Fatal("использование: sentra-server reset-2fa ЛОГИН")
+		}
+		if err := server.ResetTwoFactor(cfg.DataDir, os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Двухфакторная проверка сброшена: %s", os.Args[2])
+		return
+	}
 	if h := os.Getenv("SENTRA_CERT_HOSTS"); h != "" {
 		for _, x := range strings.Split(h, ",") {
 			cfg.CertHosts = append(cfg.CertHosts, strings.TrimSpace(x))
