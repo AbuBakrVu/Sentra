@@ -71,6 +71,7 @@ func TestNormalizeAddr(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	ok := []Auth{
+		{Version: "1", Community: "public"},
 		{Version: "2c", Community: "public"},
 		{Version: "3", User: "sentra", AuthPass: "12345678", PrivPass: "12345678"},
 		{Version: "3", User: "sentra", AuthPass: "12345678"},
@@ -83,7 +84,8 @@ func TestValidate(t *testing.T) {
 	}
 	bad := []Auth{
 		{Version: "2c"},
-		{Version: "1", Community: "public"},
+		{Version: "1"},
+		{Version: "2", Community: "public"},
 		{Version: "3"},
 		{Version: "3", User: "u", AuthPass: "short"},
 		{Version: "3", User: "u", PrivPass: "12345678"},

@@ -28,8 +28,10 @@ func PollInterface(ctx context.Context, addr string, auth Auth, index int) (Ifac
 	basic := []string{oidSysUpTime, oidIfTable + ".1" + suffix, oidIfTable + ".2" + suffix,
 		oidIfTable + ".5" + suffix, oidIfTable + ".6" + suffix, oidIfTable + ".8" + suffix,
 		oidIfTable + ".10" + suffix, oidIfTable + ".16" + suffix}
-	keys := append(basic, oidIfXTable+".1"+suffix, oidIfXTable+".6"+suffix, oidIfXTable+".10"+suffix,
-		oidIfXTable+".15"+suffix, oidIfXTable+".19"+suffix)
+	keys := append(basic, oidIfXTable+".1"+suffix, oidIfXTable+".15"+suffix, oidIfXTable+".19"+suffix)
+	if auth.Version != "1" { // 64-битных счётчиков в SNMPv1 нет
+		keys = append(keys, oidIfXTable+".6"+suffix, oidIfXTable+".10"+suffix)
+	}
 	m, err := get(g, keys...)
 	if err != nil && ctx.Err() == nil {
 		// Some older agents fail the entire request when it includes ifXTable OIDs.
