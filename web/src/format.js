@@ -20,6 +20,9 @@ export function bitrate(bytesPerSec) {
   return `${i ? nf1.format(v) : nf0.format(v)} ${u[i]}`
 }
 
+// для карты, где мало места: 142 М вместо 142 Мбит/с
+export const shortRate = (bytesPerSec) => bitrate(bytesPerSec).replace('бит/с', '').trim()
+
 export function duration(sec) {
   if (sec == null) return '—'
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60)

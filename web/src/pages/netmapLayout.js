@@ -2,7 +2,7 @@
 // коммутатором блоком в несколько рядов, ветки с другими коммутаторами — по бокам от него.
 
 export const CELL_W = 124
-export const CELL_H = 122
+export const CELL_H = 140
 const GUTTER = 28 // проход для вертикальной линии посередине блока
 const GAP = 34
 
@@ -55,6 +55,28 @@ export function applyManual(nodes, links, edits) {
     out.push({ a: e.parent, b: id, a_ports: up, b_ports: own, a_set: e.port, kind: 'direct', via: 'manual' })
   }
   return out === links ? { nodes, links } : dropEmpty(nodes, out)
+}
+
+export const virtual = (n) => n.type === 'hub' || n.type === 'net'
+
+// Результаты сканирования, правки человека и текущее состояние из мониторинга вместе.
+export function composeMap(data, hosts) {
+  const byId = new Map(hosts.map((h) => [h.id, h]))
+  const byAddr = new Map(hosts.filter((h) => h.kind === 'ping' || h.kind === 'snmp').map((h) => [String(h.meta?.addr || '').split(':')[0], h]))
+  const all = data.map.nodes.map((n) => {
+    const e = data.edits[n.id] || {}
+    const host = byId.get(n.host_id) || byAddr.get(n.ip)
+    return {
+      ...n, host, type: e.type || n.type, name: e.name || (host && host.name !== n.ip && host.name) || n.name || n.ip || n.mac || 'Без имени',
+      tone: host ? host.status : n.state, fresh: n.appeared > 0 && data.map.scanned - n.appeared < 7 * 86400, gone: n.state === 'gone', top: !!e.top,
+      noname: !virtual(n) && !e.name && !n.name && !(host && host.name !== n.ip),
+    }
+  })
+  const placed = applyManual(all, data.map.links, data.edits)
+  const ids = data.hidden || []
+  const lines = data.links || []
+  const left = applyHidden(placed.nodes, applyLines(placed.links, lines), ids)
+  return { nodes: left.nodes, links: applyLines(left.links, lines), hidden: all.filter((n) => ids.includes(n.id)) }
 }
 
 const joins = (l, a, b) => (l.a === a && l.b === b) || (l.a === b && l.b === a)
