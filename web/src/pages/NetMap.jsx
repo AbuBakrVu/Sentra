@@ -13,7 +13,7 @@ export const TYPES = {
   hypervisor: 'Узел виртуализации', server: 'Сервер', vm: 'Виртуальная машина', nas: 'Хранилище (NAS)',
   pc: 'Компьютер', printer: 'Принтер', camera: 'Камера или регистратор', phone: 'IP-телефон', unknown: 'Не определено',
 }
-export const typeName = (t) => TYPES[t] || { hub: 'Коммутатор без управления', net: 'Сеть' }[t] || t
+const typeName = (t) => TYPES[t] || { hub: 'Коммутатор без управления', net: 'Сеть' }[t] || t
 
 const glyph = {
   router: <><circle cx="12" cy="12" r="8.5" /><path d="M12 10.5V5.8M10 7.6l2-2 2 2M12 13.5v4.7M10 16.4l2 2 2-2M5.6 12h3.9M7.6 10l2 2-2 2M18.4 12h-3.9M16.4 10l-2 2 2 2" /></>,
@@ -33,7 +33,7 @@ const glyph = {
   unknown: <><circle cx="12" cy="12" r="8.5" /><path d="M9.7 9.700a2.4 2.4 0 1 1 3.5 2.100c-.8.4-1.2.9-1.2 1.700M12 16.600h.01" /></>,
 }
 
-export function Glyph({ type, size = 24, ...rest }) {
+function Glyph({ type, size = 24, ...rest }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>{glyph[type] || glyph.unknown}</svg>
 }
 
@@ -54,13 +54,11 @@ export default function NetMap({ canManage, isAdmin }) {
   const [only, setOnly] = useState('') // в списке: fresh — новые, gone — не найденные, noname — без имени, hidden — удалённые
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState(null) // { text, undo }
-  const [sel, setNode] = useState(() => new URLSearchParams(window.location.search).get('device')) // пришли со схемы портов
+  const [sel, setNode] = useState(null)
   const [focus, setFocus] = useState(null) // показана только ветка этого устройства
   const [line, setLine] = useState(null) // выбранная линия: { a, b }
   const setSel = useCallback((id) => { setNode(id); setLine(null) }, [])
   const pickLine = useCallback((a, b) => { setNode(null); setLine({ a, b }) }, [])
-
-  useEffect(() => { if (window.location.search) window.history.replaceState({}, '', '/map') }, [])
 
   const load = useCallback(() => api.netmap().then((d) => { setData(d); setError('') }).catch((e) => setError(e.message)), [])
   useEffect(() => { load() }, [load])

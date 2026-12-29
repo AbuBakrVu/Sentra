@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../api.js'
 import Chart from '../Chart.jsx'
 import { bitrate } from '../format.js'
 import { marksFor } from '../marks.js'
 
 import PortMap, { linkStatus } from './PortMap.jsx'
-import { composeMap } from './netmapLayout.js'
-import { findPort, isJack } from './ports.js'
 
 function PortRows({ ports, label, selected, watched, select }) {
   return (
@@ -77,38 +75,11 @@ function PortNames({ id, ports, names, onSave }) {
   )
 }
 
-// Кто включён в какой порт: то же, что на карте сети. Карты может не быть, тогда пусто.
-function usePeers(id, meta, portNames) {
-  const [map, setMap] = useState(null)
-  useEffect(() => {
-    let alive = true
-    Promise.all([api.netmap(), api.hosts()]).then(([d, hosts]) => alive && d.map && setMap(composeMap(d, hosts))).catch(() => {})
-    return () => { alive = false }
-  }, [id])
-  return useMemo(() => {
-    const peers = new Map()
-    const me = map?.nodes.find((n) => n.host?.id === id)
-    if (!me) return peers
-    const host = { meta, snmp_port_names: portNames }
-    const byId = new Map(map.nodes.map((n) => [n.id, n]))
-    for (const l of map.links) {
-      if (l.a !== me.id && l.b !== me.id) continue
-      const [node, own, remote] = l.a === me.id ? [byId.get(l.b), l.a_ports, l.b_ports] : [byId.get(l.a), l.b_ports, l.a_ports]
-      for (const name of own || []) {
-        const port = findPort(host, name)
-        if (port && node) peers.set(port.index ?? port.name, { node, remote: remote?.join(', '), label: l.label, behind: l.kind === 'behind' })
-      }
-    }
-    return peers
-  }, [map, id, meta, portNames])
-}
-
-const noNames = {}
-
-export default function SNMPPorts({ id, meta, range, tick, history, stale, portNames = noNames, onPortNamesSaved, children }) {
+export default function SNMPPorts({ id, meta, range, tick, history, stale, portNames = {}, onPortNamesSaved, children }) {
   const [selectedId, select] = useState(null)
   const ports = meta.ifaces || []
-  const peers = usePeers(id, meta, portNames)
+  // A cluster interface has no verified front-panel position. Keep its metrics available below.
+  const isJack = (port) => port.physical && port.name !== 'if_cluster'
   const jacks = ports.filter(isJack)
   const physical = jacks.map((port) => {
     const key = portKey(port)
@@ -125,7 +96,7 @@ export default function SNMPPorts({ id, meta, range, tick, history, stale, portN
     <section className="storages snmp-ports" aria-labelledby="if-h">
       <h2 id="if-h">Физические порты {physical.length > 0 && !stale && <span className="muted small">{physical.filter((port) => port.up).length} из {physical.length} на связи</span>}</h2>
       {physical.length > 0
-        ? <PortMap ports={physical} meta={meta} peers={peers} stale={stale} selected={selected} select={select} />
+        ? <PortMap ports={physical} meta={meta} stale={stale} selected={selected} select={select} />
         : <p className="muted small">{ports.length ? 'Пока не удалось определить физические порты по данным SNMP.' : 'Данные об интерфейсах ещё не получены по SNMP.'}</p>}
       {onPortNamesSaved && jacks.length > 0 && <PortNames id={id} ports={jacks} names={portNames} onSave={onPortNamesSaved} />}
       {other.length > 0 && (physical.length > 0 ? (

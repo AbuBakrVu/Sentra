@@ -15,7 +15,7 @@ export const freshSNMP = (host, now = Date.now() / 1000) =>
   host?.kind === 'snmp' && !host.snmp_poll_failed && host.last_seen > 0 && now - host.last_seen < 180
 
 const disabled = (p) => p.admin_status === 2 || (p.admin_status == null && p.admin_up === false)
-export const load = (p) => (p.speed > 0 && (p.rx != null || p.tx != null) ? Math.max(p.rx || 0, p.tx || 0) * 8 / p.speed : null)
+const load = (p) => (p.speed > 0 && (p.rx != null || p.tx != null) ? Math.max(p.rx || 0, p.tx || 0) * 8 / p.speed : null)
 
 // up, busy — на связи; lost — связь была и пропала; free — ничего не включено; off — выключен администратором
 export function portState(p, watched) {
