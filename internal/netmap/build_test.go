@@ -177,3 +177,27 @@ func TestIntercepted(t *testing.T) {
 		t.Errorf("маленькая сеть: %v", f)
 	}
 }
+
+// Пример с двумя Cisco: порты видны с обеих сторон, даже если рассказал о них один.
+func TestCiscoPorts(t *testing.T) {
+	const m95, m93 = "02:00:00:00:02:01", "02:00:00:00:02:02"
+	dev := func(ip, name, mac string, nb []snmp.Neighbor, f []snmp.FDBEntry) *Device {
+		return &Device{IP: ip, Alive: true, HasSNMP: true, Topology: &snmp.Topology{System: snmp.System{Name: name, Descr: "Cisco IOS Software, Catalyst L3 Switch"},
+			MACs: []string{mac}, IPs: []string{ip}, Neighbors: nb, FDB: f}}
+	}
+	check := func(what string, devs ...*Device) {
+		t.Helper()
+		l := find(t, Build(nil, devs, nil), "10.0.0.95", "10.0.0.93")
+		// A — меньший адрес, то есть 9300
+		if len(l.APorts) != 1 || portKey(l.APorts[0]) != "te1/0/3" || len(l.BPorts) != 1 || portKey(l.BPorts[0]) != "te1/0/1" {
+			t.Errorf("%s: %+v", what, l)
+		}
+	}
+	both := []snmp.Neighbor{
+		{Proto: "lldp", LocalPort: "Te1/0/1", RemotePort: "Te1/0/3", Name: "c9300", MAC: m93},
+		{Proto: "cdp", LocalPort: "Te1/0/1", RemotePort: "TenGigabitEthernet1/0/3", Name: "c9300.lan", IP: "10.0.0.93"}}
+	check("LLDP и CDP сразу", dev("10.0.0.95", "c9500", m95, both, nil), &Device{IP: "10.0.0.93", Alive: true, MAC: m93})
+	quiet := []snmp.Neighbor{{Proto: "lldp", LocalPort: "Te1/0/1", Name: "c9300", MAC: m93}}
+	check("порт из таблицы MAC-адресов", dev("10.0.0.95", "c9500", m95, quiet, nil), dev("10.0.0.93", "c9300", m93, nil, fdb("Te1/0/3", m95)))
+	check("только таблицы MAC-адресов", dev("10.0.0.95", "c9500", m95, nil, fdb("Te1/0/1", m93)), dev("10.0.0.93", "c9300", m93, nil, fdb("Te1/0/3", m95)))
+}

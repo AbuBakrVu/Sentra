@@ -89,7 +89,7 @@ func (s *Server) getNetmap(w http.ResponseWriter, r *http.Request, u *User) {
 	s.netmap.mu.Lock()
 	state := s.netmap.state
 	s.netmap.mu.Unlock()
-	out := map[string]any{"scan": state, "edits": s.netmapEdits(), "map": nil}
+	out := map[string]any{"scan": state, "edits": s.netmapEdits(), "links": s.netmapLinks(), "map": nil}
 	if raw := s.st.Setting(netmapDataKey); raw != "" {
 		out["map"] = json.RawMessage(raw)
 		out["hidden"] = hiddenIDs(s.netmapData(), s.netmapHidden())

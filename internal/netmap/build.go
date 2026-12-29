@@ -81,6 +81,7 @@ func Build(nets []netip.Prefix, devices []*Device, known []Known) *Map {
 		m.Nodes = append(m.Nodes, b.nodes[id])
 	}
 	for _, l := range b.links {
+		l.APorts, l.BPorts = uniquePorts(l.APorts), uniquePorts(l.BPorts)
 		m.Links = append(m.Links, l)
 	}
 	sort.Slice(m.Links, func(i, j int) bool {
@@ -370,6 +371,7 @@ func (b *builder) switches() {
 	for _, id := range sw {
 		isSwitch[id] = true
 	}
+	b.fillPorts(on)
 
 	// два коммутатора соединены напрямую, если между ними нет третьего:
 	// третий был бы виден обоим на тех же портах
@@ -476,6 +478,60 @@ func (b *builder) switches() {
 		}
 		b.placeGroup(pl.sw, pl.port, ids, explicit[pl.sw][pl.port])
 	}
+}
+
+// fillPorts: соседи знают друг о друге, но порт с одной стороны не назван.
+// Если это коммутатор, порт виден по его таблице MAC-адресов.
+func (b *builder) fillPorts(on map[string]map[string]string) {
+	taken := map[[2]string]bool{} // устройство, порт
+	for k, l := range b.links {
+		for _, p := range l.APorts {
+			taken[[2]string{k[0], portKey(p)}] = true
+		}
+		for _, p := range l.BPorts {
+			taken[[2]string{k[1], portKey(p)}] = true
+		}
+	}
+	for k, l := range b.links {
+		if l.Kind != "direct" {
+			continue
+		}
+		// порт с другим соседом значит, что адрес виден обходным путём
+		if p := on[k[0]][k[1]]; len(l.APorts) == 0 && p != "" && !taken[[2]string{k[0], portKey(p)}] {
+			l.APorts = []string{p}
+		}
+		if p := on[k[1]][k[0]]; len(l.BPorts) == 0 && p != "" && !taken[[2]string{k[1], portKey(p)}] {
+			l.BPorts = []string{p}
+		}
+	}
+}
+
+var portPrefix = regexp.MustCompile(`^([a-z-]+?)[ -]*(\d.*)$`)
+
+var portShort = map[string]string{"fastethernet": "fa", "gigabitethernet": "gi", "twogigabitethernet": "tw", "fivegigabitethernet": "fi",
+	"tengigabitethernet": "te", "twentyfivegige": "twe", "twentyfivegigabitethernet": "twe", "fortygigabitethernet": "fo",
+	"hundredgige": "hu", "hundredgigabitethernet": "hu", "ethernet": "eth", "port-channel": "po"}
+
+// portKey — одинаковый для разных записей одного порта: по CDP Cisco пишет
+// TenGigabitEthernet1/0/3, по LLDP — Te1/0/3.
+func portKey(p string) string {
+	p = strings.ToLower(strings.TrimSpace(p))
+	if m := portPrefix.FindStringSubmatch(p); m != nil {
+		if s := portShort[m[1]]; s != "" {
+			return s + m[2]
+		}
+	}
+	return p
+}
+
+func uniquePorts(ports []string) []string {
+	var out []string
+	for _, p := range ports {
+		if !slices.ContainsFunc(out, func(x string) bool { return portKey(x) == portKey(p) }) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func hubID(sw, port string) string { return "hub:" + sw + ":" + port }
