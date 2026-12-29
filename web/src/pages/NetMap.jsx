@@ -2,9 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from '../api.js'
 import { Link } from '../App.jsx'
 import Icon from '../Icons.jsx'
-import { ago, plural, statusText } from '../format.js'
+import { ago, bitrate, plural, shortRate, statusText } from '../format.js'
 import { when } from './Problems.jsx'
-import { applyHidden, applyLines, applyManual, autoLayout, buildTree, subtree } from './netmapLayout.js'
+import { autoLayout, buildTree, composeMap, subtree, virtual } from './netmapLayout.js'
+import { findPort, freshSNMP, isJack, portBanks, portState, shortPort, traffic, wireWidth } from './ports.js'
 import './NetMap.css'
 
 export const TYPES = {
@@ -12,7 +13,7 @@ export const TYPES = {
   hypervisor: 'Узел виртуализации', server: 'Сервер', vm: 'Виртуальная машина', nas: 'Хранилище (NAS)',
   pc: 'Компьютер', printer: 'Принтер', camera: 'Камера или регистратор', phone: 'IP-телефон', unknown: 'Не определено',
 }
-const typeName = (t) => TYPES[t] || { hub: 'Коммутатор без управления', net: 'Сеть' }[t] || t
+export const typeName = (t) => TYPES[t] || { hub: 'Коммутатор без управления', net: 'Сеть' }[t] || t
 
 const glyph = {
   router: <><circle cx="12" cy="12" r="8.5" /><path d="M12 10.5V5.8M10 7.6l2-2 2 2M12 13.5v4.7M10 16.4l2 2 2-2M5.6 12h3.9M7.6 10l2 2-2 2M18.4 12h-3.9M16.4 10l-2 2 2 2" /></>,
@@ -32,18 +33,14 @@ const glyph = {
   unknown: <><circle cx="12" cy="12" r="8.5" /><path d="M9.7 9.700a2.4 2.4 0 1 1 3.5 2.100c-.8.4-1.2.9-1.2 1.700M12 16.600h.01" /></>,
 }
 
-function Glyph({ type, size = 24, ...rest }) {
+export function Glyph({ type, size = 24, ...rest }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>{glyph[type] || glyph.unknown}</svg>
 }
 
 const portNames = { 22: 'SSH', 23: 'Telnet', 80: 'HTTP', 443: 'HTTPS', 445: 'Общие папки', 3389: 'RDP', 1433: 'MS SQL', 1541: '1С', 5432: 'PostgreSQL', 8006: 'Proxmox', 8007: 'Proxmox Backup', 8291: 'WinBox', 9100: 'Печать', 554: 'RTSP', 5060: 'SIP', 902: 'VMware', 53: 'DNS' }
-const virtual = (n) => n.type === 'hub' || n.type === 'net'
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 // на карте хватает имени без домена: buh-01 вместо buh-01.office.lan
 const shortName = (n) => (n.name !== n.ip && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(n.name) && /[a-z]/i.test(n.name) ? n.name.split('.')[0] : n.name)
-// на линии мало места: Te1/0/3 вместо TenGigabitEthernet1/0/3
-const portShort = { fastethernet: 'Fa', gigabitethernet: 'Gi', twogigabitethernet: 'Tw', fivegigabitethernet: 'Fi', tengigabitethernet: 'Te', twentyfivegige: 'Twe', twentyfivegigabitethernet: 'Twe', fortygigabitethernet: 'Fo', hundredgige: 'Hu', hundredgigabitethernet: 'Hu', ethernet: 'Eth', 'port-channel': 'Po' }
-const shortPort = (p) => p.replace(/^([a-z-]+?)[ -]*(?=\d)/i, (all, name) => portShort[name.toLowerCase()] || all)
 const devWord = (n) => plural(n, 'устройство', 'устройства', 'устройств')
 
 export default function NetMap({ canManage, isAdmin }) {
@@ -57,10 +54,13 @@ export default function NetMap({ canManage, isAdmin }) {
   const [only, setOnly] = useState('') // в списке: fresh — новые, gone — не найденные, noname — без имени, hidden — удалённые
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState(null) // { text, undo }
-  const [sel, setNode] = useState(null)
+  const [sel, setNode] = useState(() => new URLSearchParams(window.location.search).get('device')) // пришли со схемы портов
+  const [focus, setFocus] = useState(null) // показана только ветка этого устройства
   const [line, setLine] = useState(null) // выбранная линия: { a, b }
   const setSel = useCallback((id) => { setNode(id); setLine(null) }, [])
   const pickLine = useCallback((a, b) => { setNode(null); setLine({ a, b }) }, [])
+
+  useEffect(() => { if (window.location.search) window.history.replaceState({}, '', '/map') }, [])
 
   const load = useCallback(() => api.netmap().then((d) => { setData(d); setError('') }).catch((e) => setError(e.message)), [])
   useEffect(() => { load() }, [load])
@@ -82,22 +82,7 @@ export default function NetMap({ canManage, isAdmin }) {
   // результаты сканирования + правки человека + текущее состояние из мониторинга
   const { nodes, links, hidden } = useMemo(() => {
     if (!data?.map) return { nodes: [], links: [], hidden: [] }
-    const byId = new Map(hosts.map((h) => [h.id, h]))
-    const byAddr = new Map(hosts.filter((h) => h.kind === 'ping' || h.kind === 'snmp').map((h) => [String(h.meta?.addr || '').split(':')[0], h]))
-    const all = data.map.nodes.map((n) => {
-      const e = data.edits[n.id] || {}
-      const host = byId.get(n.host_id) || byAddr.get(n.ip)
-      return {
-        ...n, host, type: e.type || n.type, name: e.name || (host && host.name !== n.ip && host.name) || n.name || n.ip || n.mac || 'Без имени',
-        tone: host ? host.status : n.state, fresh: n.appeared > 0 && data.map.scanned - n.appeared < 7 * 86400, gone: n.state === 'gone', top: !!e.top,
-        noname: !virtual(n) && !e.name && !n.name && !(host && host.name !== n.ip),
-      }
-    })
-    const placed = applyManual(all, data.map.links, data.edits)
-    const ids = data.hidden || []
-    const lines = data.links || []
-    const left = applyHidden(placed.nodes, applyLines(placed.links, lines), ids)
-    return { nodes: left.nodes, links: applyLines(left.links, lines), hidden: all.filter((n) => ids.includes(n.id)) }
+    return composeMap(data, hosts)
   }, [data, hosts])
   const { parent, children } = useMemo(() => buildTree(nodes, links), [nodes, links])
   const real = nodes.filter((n) => !virtual(n))
@@ -217,10 +202,10 @@ export default function NetMap({ canManage, isAdmin }) {
       {!map && !running && !canManage && <p className="muted">Карты пока нет: её создаёт инженер или администратор.</p>}
 
       {map && view === 'map' && (
-        <Canvas nodes={nodes} links={links} connect={connect} edits={data.edits} query={query} ends={ends} setEnds={setEnds} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine}
+        <Canvas focus={nodes.some((n) => n.id === focus) ? focus : null} setFocus={setFocus} nodes={nodes} links={links} connect={connect} edits={data.edits} query={query} ends={ends} setEnds={setEnds} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine}
           scanned={map.scanned} canManage={canManage} saveEdits={saveEdits}
           reset={() => api.netmapReset().then((edits) => setData((d) => ({ ...d, edits }))).catch((e) => setError(e.message))}>
-          {selected && <Panel key={selected.id} node={selected} nodes={nodes} links={links} edit={data.edits[selected.id]} parent={parent} childrenOf={children} connect={connect} savePorts={savePorts} pickLine={pickLine} place={place} reload={load} canManage={canManage}
+          {selected && <Panel focus={focus} setFocus={setFocus} key={selected.id} node={selected} nodes={nodes} links={links} edit={data.edits[selected.id]} parent={parent} childrenOf={children} connect={connect} savePorts={savePorts} pickLine={pickLine} place={place} reload={load} canManage={canManage}
             close={() => setSel(null)} pick={setSel} save={(p) => saveEdits({ [selected.id]: p })} added={loadHosts}
             remove={isAdmin && selected.type !== 'net' ? () => hide([selected.id]) : null} />}
           {!selected && selLine && <LinePanel key={selLine.a + '|' + selLine.b} line={selLine} nodes={nodes} parent={parent} canManage={canManage} save={saveLine} pick={setSel} close={() => setLine(null)} />}
@@ -464,7 +449,7 @@ function linkPath(p, c) {
   return `M${p.x},${p.y}V${c.y - 44}H${c.x}V${c.y}`
 }
 
-function Canvas({ nodes, links, edits, query, ends, setEnds, sel, setSel, line, pickLine, scanned, canManage, saveEdits, reset, connect, children }) {
+function Canvas({ focus, setFocus, nodes, links, edits, query, ends, setEnds, sel, setSel, line, pickLine, scanned, canManage, saveEdits, reset, connect, children }) {
   const box = useRef(null)
   const [cam, setCam] = useState({ x: 0, y: 0, k: 1 })
   const [drag, setDrag] = useState(null) // { id, ids, dx, dy, over } — что тащим и над кем
@@ -476,7 +461,16 @@ function Canvas({ nodes, links, edits, query, ends, setEnds, sel, setSel, line, 
     return d
   }, [links])
   const infra = useCallback((n) => ['router', 'firewall', 'switch', 'ap', 'net', 'hub', 'hypervisor'].includes(n.type) || degree[n.id] > 1, [degree])
-  const shown = useMemo(() => (ends ? nodes : nodes.filter(infra)), [nodes, ends, infra])
+  const shown = useMemo(() => {
+    const list = ends ? nodes : nodes.filter(infra)
+    if (!focus) return list
+    // ветка: само устройство, всё под ним и путь до верха карты
+    const t = buildTree(nodes, links)
+    const keep = subtree(t.children, focus)
+    for (let p = t.parent.get(focus); p; p = t.parent.get(p)) keep.add(p)
+    return list.filter((n) => keep.has(n.id))
+  }, [nodes, links, ends, infra, focus])
+  const whole = ends && !focus // свои места устройств действуют только на полной карте
   const ids = useMemo(() => new Set(shown.map((n) => n.id)), [shown])
   const lines = useMemo(() => links.filter((l) => ids.has(l.a) && ids.has(l.b)), [links, ids])
   const [aspect, setAspect] = useState(1.8)
@@ -487,11 +481,11 @@ function Canvas({ nodes, links, edits, query, ends, setEnds, sel, setSel, line, 
     const out = {}
     for (const n of shown) {
       const e = edits[n.id]
-const p = e?.x != null && ends ? e : auto[n.id]
+const p = e?.x != null && whole ? e : auto[n.id]
       out[n.id] = drag?.ids.has(n.id) ? { x: p.x + drag.dx, y: p.y + drag.dy } : { x: p.x, y: p.y }
     }
     return out
-  }, [shown, edits, auto, drag, ends])
+  }, [shown, edits, auto, drag, whole])
   const moved = Object.values(edits).some((e) => e.x != null)
 
   const fit = useCallback(() => {
@@ -506,7 +500,7 @@ const p = e?.x != null && ends ? e : auto[n.id]
   }, [pos])
   const fitRef = useRef(fit)
   fitRef.current = fit
-  useLayoutEffect(() => { fitRef.current() }, [scanned, ends, aspect])
+  useLayoutEffect(() => { fitRef.current() }, [scanned, ends, aspect, focus])
 
   const zoom = useCallback((f, cx, cy) => setCam((c) => {
     const r = box.current.getBoundingClientRect()
@@ -566,7 +560,7 @@ const p = e?.x != null && ends ? e : auto[n.id]
       const [o] = [...a.pts].filter(([k]) => k !== e.pointerId).map(([, v]) => v)
       const r = box.current.getBoundingClientRect()
       zoom(Math.hypot(e.clientX - o.x, e.clientY - o.y) / (Math.hypot(p.x - o.x, p.y - o.y) || 1), (e.clientX + o.x) / 2 - r.left, (e.clientY + o.y) / 2 - r.top)
-    } else if (a.id && canManage && ends) {
+    } else if (a.id && canManage && whole) {
 const id = a.id, ids = a.ids
       const at = { x: pos[id].x + dx / cam.k, y: pos[id].y + dy / cam.k }
       const under = subtree(tree.children, id)
@@ -591,6 +585,27 @@ const id = a.id, ids = a.ids
     }
   }
 
+  // что сейчас идёт по линиям, и какая из них ведёт к устройству сверху
+  const flows = useMemo(() => {
+    const byId = new Map(shown.map((n) => [n.id, n]))
+    const byLink = new Map(), byNode = new Map()
+    for (const l of lines) {
+      const [up, low] = tree.parent.get(l.a) === l.b ? [l.b, l.a] : [l.a, l.b]
+      const t = traffic(l, byId.get(up), byId.get(low))
+      if (!t) continue
+      t.low = low
+      byLink.set(l, t)
+      if (tree.parent.get(low) === up) byNode.set(low, t)
+    }
+    return { byLink, byNode }
+  }, [shown, lines, tree])
+  // обрыв и загруженные порты рисуем последними, чтобы соседние линии их не закрывали
+  const ordered = useMemo(() => {
+    const rank = (l) => ({ busy: 1, lost: 2 })[flows.byLink.get(l)?.state] || 0
+    return [...lines].sort((a, b) => rank(a) - rank(b))
+  }, [lines, flows])
+  const animated = lines.length <= 150 // на большой сети сотни бегущих линий нагружают браузер
+
   const names = useMemo(() => new Map(nodes.map((n) => [n.id, n.name])), [nodes])
   const near = useMemo(() => {
     if (line) return new Set([line.a, line.b])
@@ -604,7 +619,7 @@ const id = a.id, ids = a.ids
     <div className="nm-stage" ref={box} onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <svg width="100%" height="100%" role="group" aria-label="Схема соединений">
         <g transform={`translate(${cam.x},${cam.y}) scale(${cam.k})`}>
-          {lines.map((l) => {
+          {ordered.map((l) => {
             const flip = pos[l.a].y > pos[l.b].y
             const [p, c] = flip ? [pos[l.b], pos[l.a]] : [pos[l.a], pos[l.b]]
             const [pp, cp] = flip ? [l.b_ports, l.a_ports] : [l.a_ports, l.b_ports]
@@ -612,16 +627,30 @@ const id = a.id, ids = a.ids
             const text = [pp, cp].map((x) => x?.map(shortPort).join(', ')).filter(Boolean).join(' ↔ ')
             const elbow = c.y - p.y >= 70
             const d = linkPath(p, c)
+            const t = flows.byLink.get(l)
+            const w = t?.down != null ? wireWidth(t) : 0
+            // Живая линия начинается под подписями устройства. Цвет получает только
+            // ответвление: общий ствол делят все порты.
+            const split = !!t && elbow
+            const toBottom = w ? (t.down - t.up) * (t.low === (flip ? l.a : l.b) ? 1 : -1) : 0
+            const turn = c.y - 44
+            const trunk = split ? `M${p.x},${Math.min(turn, p.y + (flows.byNode.has(flip ? l.b : l.a) ? 76 : 60))}V${turn}` : ''
+            const branch = split ? `M${p.x},${turn}H${c.x}V${c.y}` : d
+            const below = Math.abs(c.x - p.x) < 1 // линия идёт прямо вниз, подпись ставим сбоку
+            const now = t && (t.state === 'lost' ? 'Нет связи' : t.state === 'off' ? 'Порт выключен' : `К устройству ${bitrate(t.down)}, от него ${bitrate(t.up)}`)
             const tip = [[flip ? l.b : l.a, pp], [flip ? l.a : l.b, cp]].map(([id, x]) => names.get(id) + (x?.length ? `, порт ${x.join(', ').replace(/^порт /, '')}` : '')).join(' ↔ ')
-            return <g key={l.a + '|' + l.b} className={`nm-link k-${l.kind}${on ? ' on' : ''}${(sel || line) && !on ? ' dim' : ''}`} onPointerDown={(e) => down(e, undefined, l)}>
-              <path className="nm-hit" d={d}><title>{l.label ? `${l.label}\n${tip}` : tip}</title></path>
-              <path d={d} />
-              {l.label && cam.k > 0.5 && <text className="nm-label" x={elbow ? c.x : (p.x + c.x) / 2} y={elbow ? c.y - 50 : (p.y + c.y) / 2 + 13}>{cut(l.label, on ? 60 : 19)}<title>{l.label}</title></text>}
-              {text && cam.k > 0.5 && <text x={elbow ? c.x + 5 : (p.x + c.x) / 2} y={elbow ? c.y - 31 : (p.y + c.y) / 2 - 5}>{cut(text, on ? 60 : 18)}<title>{tip}</title></text>}
+            return <g key={l.a + '|' + l.b} className={`nm-link k-${l.kind}${on ? ' on' : ''}${(sel || line) && !on ? ' dim' : ''}${t ? ` live f-${t.state}` : ''}`} onPointerDown={(e) => down(e, undefined, l)}>
+              <path className="nm-hit" d={d}><title>{[l.label, tip, now].filter(Boolean).join('\n')}</title></path>
+              {trunk && <path className="nm-wire nm-trunk" d={trunk} style={w ? { strokeWidth: w } : undefined} />}
+              <path className="nm-wire" d={branch} style={w ? { strokeWidth: w } : undefined} />
+              {animated && w > 0 && t.down + t.up > 0 && <path className="nm-flow" d={split ? trunk + branch.replace(/^M[^H]+/, '') : d} style={{ animationDuration: `${(3.4 - w * 0.22).toFixed(2)}s`, animationDirection: toBottom < 0 ? 'reverse' : undefined }} />}
+              {l.label && cam.k > 0.5 && <text className="nm-label" style={w && elbow && below ? { textAnchor: 'end' } : undefined} x={w && elbow && below ? c.x - 6 - w / 2 : elbow ? c.x : (p.x + c.x) / 2} y={elbow ? c.y - 50 : (p.y + c.y) / 2 + 13}>{cut(l.label, on ? 60 : 19)}<title>{l.label}</title></text>}
+              {text && cam.k > 0.5 && <text x={elbow ? c.x + 5 + w / 2 : (p.x + c.x) / 2} y={elbow ? c.y - 31 : (p.y + c.y) / 2 - 5}>{cut(text, on ? 60 : 18)}<title>{tip}</title></text>}
             </g>
           })}
           {shown.map((n) => {
             const p = pos[n.id]
+            const t = flows.byNode.get(n.id)
             const dim = (q && !hit(n)) || (near && !near.has(n.id))
             const cls = ['nm-node', `t-${n.type}`, `s-${n.tone}`, sel === n.id && 'sel', drag?.over === n.id && 'over', drag?.id === n.id && 'dragged', dim && 'dim', q && hit(n) && 'hit'].filter(Boolean).join(' ')
             return <g key={n.id} className={cls} transform={`translate(${p.x},${p.y})`} role="button" tabIndex={0}
@@ -633,6 +662,7 @@ const id = a.id, ids = a.ids
               {n.fresh && <text className="nm-new" x="0" y="-30">новое</text>}
               <text className="nm-name" y="40">{cut(shortName(n), 17)}<title>{n.name}</title></text>
               {n.ip && n.ip !== n.name && <text className="nm-ip" y="54">{n.ip}</text>}
+              {t && cam.k > 0.5 && <text className={`nm-rate f-${t.state}`} y={n.ip && n.ip !== n.name ? 68 : 54}>{t.state === 'lost' ? 'нет связи' : t.state === 'off' ? 'порт выключен' : `↓ ${shortRate(t.down)}  ↑ ${shortRate(t.up)}`}</text>}
             </g>
           })}
         </g>
@@ -644,7 +674,8 @@ const id = a.id, ids = a.ids
         <label className="chk-pill"><input type="checkbox" checked={ends} onChange={(e) => setEnds(e.target.checked)} />Конечные устройства</label>
         {canManage && moved && <button type="button" className="btn" onClick={() => window.confirm('Вернуть автоматическую расстановку? Все устройства, которые вы передвинули, встанут на прежние места.') && reset()}>Расставить заново</button>}
       </div>
-      <p className="nm-legend"><span className="l-direct">подключено</span><span className="l-behind">где-то за этим портом</span><span className="l-guess">порт неизвестен</span></p>
+      {focus ? <p className="nm-focus">Показана ветка: {names.get(focus)} <button type="button" className="link-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setFocus(null)}>Вернуть всю карту</button></p>
+        : <p className="nm-legend">{flows.byLink.size > 0 ? <><span className="l-wide">толще — больше трафика</span><span className="l-busy">порт загружен от 70%</span><span className="l-lost">нет связи</span></> : <span className="l-direct">подключено</span>}<span className="l-behind">где-то за этим портом</span><span className="l-guess">порт неизвестен</span></p>}
       {drag && <p className="nm-hint">{drag.over ? `Отпустите, чтобы подключить к ${shown.find((n) => n.id === drag.over)?.name}` : 'Перетащите на другое устройство, чтобы подключить к нему'}</p>}
       {children && <div className="nm-panel" onPointerDown={(e) => e.stopPropagation()}>{children}</div>}
     </div>
@@ -654,7 +685,7 @@ const id = a.id, ids = a.ids
 function neighbours(id, links, byId) {
   return links.filter((l) => l.a === id || l.b === id).map((l) => {
     const mine = l.a === id
-    return { node: byId.get(mine ? l.b : l.a), port: (mine ? l.a_ports : l.b_ports)?.join(', '), remote: (mine ? l.b_ports : l.a_ports)?.join(', '), set: mine ? l.a_set : l.b_set, remoteSet: mine ? l.b_set : l.a_set, autoPort: (mine ? l.auto_a || l.a_ports : l.auto_b || l.b_ports)?.join(', '), autoRemote: (mine ? l.auto_b || l.b_ports : l.auto_a || l.a_ports)?.join(', '), label: l.label, kind: l.kind, via: l.via }
+    return { node: byId.get(mine ? l.b : l.a), ports: (mine ? l.a_ports : l.b_ports) || [], port: (mine ? l.a_ports : l.b_ports)?.join(', '), remote: (mine ? l.b_ports : l.a_ports)?.join(', '), set: mine ? l.a_set : l.b_set, remoteSet: mine ? l.b_set : l.a_set, autoPort: (mine ? l.auto_a || l.a_ports : l.auto_b || l.b_ports)?.join(', '), autoRemote: (mine ? l.auto_b || l.b_ports : l.auto_a || l.a_ports)?.join(', '), label: l.label, kind: l.kind, via: l.via }
   }).filter((x) => x.node)
 }
 
@@ -737,7 +768,25 @@ function LinePanel({ line: l, nodes, parent, canManage, save, pick, close }) {
   )
 }
 
-function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, added, remove, parent, childrenOf, connect, savePorts, pickLine, place, reload }) {
+// Порты коммутатора маленькой схемой: по нажатию открывается подключённое устройство.
+function MiniPorts({ host, near, pick }) {
+  const ports = (host.meta?.ifaces || []).filter(isJack)
+  if (ports.length < 4) return null
+  const words = { up: 'на связи', busy: 'на связи, загружен', lost: 'нет связи', free: 'свободен', off: 'выключен', unknown: 'состояние неизвестно' }
+  const who = new Map()
+  for (const x of near) for (const name of x.ports) { const p = findPort(host, name); if (p) who.set(p, x.node) }
+  return (<>
+    <h3>Порты</h3>
+    {portBanks(ports).map((b) => <div key={b.prefix} className={`nm-ports${b.two ? ' two' : ''}`}>{b.items.map(({ port: p, label, place }) => {
+      const node = who.get(p), state = portState(p, host.meta.if_watch)
+      const text = `${p.hardware_name || p.name}: ${words[state]}${node ? `, ${node.name}` : ''}`
+      return <button key={p.index ?? p.name} type="button" style={place} className={`f-${state}`} title={text} aria-label={text} disabled={!node} onClick={() => pick(node.id)}>{label}</button>
+    })}</div>)}
+    <p className="muted small">На связи {ports.filter((p) => p.up).length} из {ports.length}. Нажмите порт, чтобы перейти к устройству.</p>
+  </>)
+}
+
+function Panel({ focus, setFocus, node: n, nodes, links, edit, canManage, close, pick, save, added, remove, parent, childrenOf, connect, savePorts, pickLine, place, reload }) {
   const [name, setName] = useState(edit?.name || '')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -786,6 +835,8 @@ function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, adde
         {canManage && n.ip && <button type="button" className="btn" disabled={busy} onClick={probe}>{busy ? 'Проверяем…' : 'Проверить сейчас'}</button>}
         {!n.host && canManage && n.snmp && <> <Link to="/add/snmp" className="btn">Подключить по SNMP</Link></>}
         </div>
+        {under.size > 1 && (up || focus === n.id) && <button type="button" className="btn nm-branch" onClick={() => setFocus(focus === n.id ? null : n.id)}>{focus === n.id ? 'Вернуть всю карту' : 'Показать только эту ветку'}</button>}
+        {freshSNMP(n.host) && <MiniPorts host={n.host} near={near} pick={pick} />}
         {canManage && n.ip && <Connect node={n} />}
         {msg && <p className="banner critical" role="alert">{msg}</p>}
       </>}

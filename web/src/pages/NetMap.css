@@ -166,3 +166,30 @@
   .nm-add input, .nm-add .nm-port, .nm-add select { width: 100%; max-width: none; }
 }
 .nm-panel header + ul { margin-top: 10px; }
+
+/* Линии с трафиком: толщина по объёму, цвет по состоянию порта. */
+.nm-link.live path.nm-wire { stroke: var(--map-flow-line); }
+.nm-link.live.f-busy path.nm-wire:not(.nm-trunk) { stroke: var(--port-busy); }
+.nm-link.live.f-lost path.nm-wire:not(.nm-trunk) { stroke: var(--crit); stroke-width: 2.6; stroke-dasharray: 6 6; }
+.nm-link.live.f-off path.nm-wire { stroke: var(--map-line-guess); stroke-dasharray: 6 6; }
+.nm-link.live path.nm-trunk { stroke-dasharray: none; }
+.nm-link.live path.nm-flow { stroke: var(--map-flow); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 2 16; pointer-events: none; animation: nm-flow 3s linear infinite; }
+.nm-link.live.f-busy path.nm-flow { stroke: var(--on-port-busy); }
+@keyframes nm-flow { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .nm-link.live path.nm-flow { animation: none; } }
+.nm-rate { text-anchor: middle; font-size: 10.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.nm-rate.f-lost { fill: var(--crit); font-weight: 600; }
+.nm-legend .l-wide::before { border-top: 6px solid var(--map-flow-line); }
+.nm-legend .l-busy::before { border-top: 6px solid var(--port-busy); }
+.nm-legend .l-lost::before { border-top: 2px dashed var(--crit); }
+.nm-focus { position: absolute; left: 14px; top: 12px; margin: 0; padding: 8px 16px; border-radius: 18px; background: var(--chip); color: var(--on-chip); font-size: 14px; cursor: default; }
+.nm-focus .link-btn { color: inherit; }
+.nm-branch { margin-top: 8px; }
+.nm-ports { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.nm-ports.two { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; justify-content: start; overflow-x: auto; }
+.nm-ports button { min-width: 20px; height: 20px; padding: 0 3px; border: 0; border-radius: 4px; background: var(--off-bg); color: var(--ink-2); font-family: inherit; font-size: 10px; line-height: 20px; }
+.nm-ports button:enabled { cursor: pointer; }
+.nm-ports .f-up { background: var(--ok); color: var(--surface); }
+.nm-ports .f-busy { background: var(--port-busy); color: var(--on-port-busy); }
+.nm-ports .f-lost { background: var(--crit); color: var(--on-crit); }
+.nm-ports .f-off { background: none; box-shadow: inset 0 0 0 1.5px var(--line-btn); }

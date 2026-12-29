@@ -73,6 +73,10 @@
   --map-line: #9DAA9F;
   --map-line-guess: #C4C6BF;
   --map-line-vm: #B9C6BC;
+  --map-flow-line: #A9CDB6;
+  --map-flow: #24563B;
+  --port-busy: #E3A92B;
+  --on-port-busy: #3A2600;
   --map-tile: #F4F4F0;
   --map-tile-line: #D3D5CD;
   --map-brand-line: #BCD0C2;
@@ -166,6 +170,10 @@
     --map-line: #78787A;
     --map-line-guess: #555658;
     --map-line-vm: #656668;
+    --map-flow-line: #3B5C4A;
+    --map-flow: #7FE0A8;
+    --port-busy: #C08E28;
+    --on-port-busy: #1C1300;
     --map-tile: #313237;
     --map-tile-line: #525357;
     --map-brand-line: #7A7B7E;
