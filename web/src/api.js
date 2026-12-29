@@ -72,6 +72,7 @@ export const api = {
   netmapHide: (ids, hidden) => call('POST', '/api/netmap/hidden', { ids, hidden }),
   netmapStop: () => call('DELETE', '/api/netmap/scan'),
   netmapEdit: (nodes) => call('PATCH', '/api/netmap/nodes', nodes),
+  netmapLink: (link) => call('PUT', '/api/netmap/links', link),
   netmapReset: () => call('DELETE', '/api/netmap/layout'),
   pveList: () => call('GET', '/api/pve'),
   pveAdd: (body) => call('POST', '/api/pve', body),

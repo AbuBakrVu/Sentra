@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/netmap/hidden", s.admin(s.hideNetmapNodes))
 	m.HandleFunc("GET /api/netmap/nodes/{id}/terminal", s.engineer(s.terminal))
 	m.HandleFunc("PATCH /api/netmap/nodes", s.engineer(s.patchNetmap))
+	m.HandleFunc("PUT /api/netmap/links", s.engineer(s.putNetmapLink))
 	m.HandleFunc("DELETE /api/netmap/layout", s.engineer(s.resetNetmapLayout))
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": s.cfg.Version})

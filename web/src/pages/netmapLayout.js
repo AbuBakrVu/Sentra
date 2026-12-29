@@ -48,10 +48,32 @@ export function applyManual(nodes, links, edits) {
     const { children } = buildTree(nodes, out)
     if (subtree(children, id).has(e.parent)) continue // новое место стоит ниже самого устройства
     const kids = new Set(children.get(id))
+    // место задано человеком, но порты сканирование могло увидеть и само
+    const found = links.find((l) => joins(l, id, e.parent))
+    const [up, own] = !found ? [] : found.a === id ? [found.b_ports, found.a_ports] : [found.a_ports, found.b_ports]
     out = out.filter((l) => !((l.a === id && !kids.has(l.b)) || (l.b === id && !kids.has(l.a))))
-    out.push({ a: e.parent, b: id, a_ports: e.port ? [e.port] : undefined, kind: 'direct', via: 'manual' })
+    out.push({ a: e.parent, b: id, a_ports: up, b_ports: own, a_set: e.port, kind: 'direct', via: 'manual' })
   }
   return out === links ? { nodes, links } : dropEmpty(nodes, out)
+}
+
+const joins = (l, a, b) => (l.a === a && l.b === b) || (l.a === b && l.b === a)
+
+// Подписи и порты, которые человек указал на линиях. Найденные порты остаются
+// рядом в auto_a и auto_b: пустое поле возвращает к ним.
+export function applyLines(links, lines) {
+  const key = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
+  const byPair = new Map(lines.map((e) => [key(e.a, e.b), e]))
+  return links.map((l) => {
+    const e = byPair.get(key(l.a, l.b))
+    if (!e && !l.a_set) return l
+    const [a, b] = !e ? [] : e.a === l.a ? [e.a_port, e.b_port] : [e.b_port, e.a_port]
+    const auto_a = l.auto_a || l.a_ports || []
+    const auto_b = l.auto_b || l.b_ports || []
+    const a_set = a || l.a_set
+    const b_set = b || l.b_set
+    return { ...l, label: e?.label, auto_a, auto_b, a_set, b_set, a_ports: a_set ? [a_set] : auto_a, b_ports: b_set ? [b_set] : auto_b }
+  })
 }
 
 // Устройства, удалённые с карты. То, что стояло под удалённым, поднимается к
