@@ -774,7 +774,7 @@ function Panel({ node: n, nodes, links, edit, canManage, close, pick, save, adde
         <dl>
           {n.ip && <><dt>IP</dt><dd>{[n.ip, ...(n.ips || [])].join(', ')}</dd></>}
           {n.mac && <><dt>MAC</dt><dd>{n.mac}</dd></>}
-          {n.descr && <><dt>Описание</dt><dd>{n.descr}</dd></>}
+          {(n.host?.note || n.descr) && <><dt>Описание</dt><dd>{n.host?.note || n.descr}</dd></>}
           {n.ports?.length > 0 && <><dt>Открыто</dt><dd>{n.ports.map((p) => portNames[p] || p).join(', ')}</dd></>}
           {!edit?.name && n.name_from && !(n.host && n.host.name === n.name) && <><dt>Имя</dt><dd>из {nameText[n.name_from] || n.name_from}</dd></>}
           <dt>SNMP</dt><dd>{n.snmp ? 'отвечает' : 'не отвечает'}</dd>

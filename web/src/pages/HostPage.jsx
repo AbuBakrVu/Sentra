@@ -12,6 +12,7 @@ import SNMPPorts from './SNMPPorts.jsx'
 import { SNMPAccess } from './AddSNMP.jsx'
 import { ms } from './Internet.jsx'
 import WindowsDetails from './WindowsDetails.jsx'
+import { DeviceCredentials, DeviceNote } from './DeviceAccess.jsx'
 import { SizePicker } from '../scale.jsx'
 
 const rangeList = [['1h', '1 час'], ['6h', '6 часов'], ['24h', 'Сутки'], ['7d', 'Неделя'], ['30d', 'Месяц']]
@@ -203,6 +204,8 @@ export default function HostPage({ id, canManage, canAck }) {
       )}
       {access === 'done' && <p className="banner ok" role="status">Доступ обновлён, устройство отвечает. Свежие данные появятся в течение минуты.</p>}
       {access === 'open' && canManage && isSNMP && <SNMPAccess deviceId={h.source_id} close={() => setAccess('')} saved={() => { setAccess('done'); reload() }} />}
+      <DeviceNote id={id} note={h.note} canManage={canManage} saved={(note) => setH((prev) => ({ ...prev, note }))} />
+      {canManage && !isService && <DeviceCredentials id={id} />}
       {isSNMP && (
         <SNMPPorts stale={staleSNMP} key={id} id={id} meta={meta} range={range} tick={tick} history={history}
           portNames={h.snmp_port_names} onPortNamesSaved={canManage ? (names) => setH((prev) => ({ ...prev, snmp_port_names: names })) : undefined}>
@@ -444,7 +447,7 @@ function snmpFacts(h, m) {
     ['Производитель', meta.vendor],
     ['Адрес', meta.addr && `${meta.addr.replace(/:161$/, '')}, SNMPv${meta.snmp_version || '2c'}`],
     ['Имя в SNMP', meta.sys_name],
-    ['Описание', meta.sys_descr],
+    ['Описание из SNMP', meta.sys_descr],
     ['Местоположение', meta.location],
     ['Память', meta.maxmem ? bytes(meta.maxmem) : null],
     ['Работает без перезагрузки', m.uptime_seconds != null ? duration(m.uptime_seconds) : null],

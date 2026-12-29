@@ -51,6 +51,8 @@ type Server struct {
 	guest      *guestPoller
 	netmap     *netmapper
 	term       terminals
+	vault      *vault
+	tries      tryLimit
 }
 
 const offlineAfter = 3 * time.Minute
@@ -67,6 +69,13 @@ func New(cfg Config, web fs.FS) (*Server, *tls.Certificate, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("сертификат: %w", err)
 	}
+	vlt, fresh, err := openVault(cfg.DataDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ключ шифрования: %w", err)
+	}
+	if fresh && st.HasSealed() {
+		log.Printf("ВНИМАНИЕ: файл %s пропал, создан новый. Сохранённые логины и пароли устройств не откроются, пока вы не вернёте прежний файл из резервной копии.", vaultKeyFile)
+	}
 	if st.UserCount() == 0 {
 		pw := cfg.AdminPass
 		if pw == "" {
@@ -79,7 +88,7 @@ func New(cfg Config, web fs.FS) (*Server, *tls.Certificate, error) {
 		os.WriteFile(pf, []byte(pw+"\n"), 0o600)
 		log.Printf("Создан администратор: логин admin, пароль %s (сохранён в %s). Смените его после входа.", pw, pf)
 	}
-	s := &Server{cfg: cfg, st: st, vm: NewVM(cfg.VMURL), pin: pin, web: web, loginFails: map[string][]time.Time{}, pve: newPVEPoller(), vmw: newVMWPoller(), snmp: newSNMPPoller(), eng: NewEngine(st), inet: newInetPoller(), guest: newGuestPoller(), netmap: newNetmapper()}
+	s := &Server{cfg: cfg, st: st, vm: NewVM(cfg.VMURL), pin: pin, web: web, loginFails: map[string][]time.Time{}, pve: newPVEPoller(), vmw: newVMWPoller(), snmp: newSNMPPoller(), eng: NewEngine(st), inet: newInetPoller(), guest: newGuestPoller(), netmap: newNetmapper(), vault: vlt}
 	return s, &cert, nil
 }
 
@@ -102,9 +111,18 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/users", s.admin(s.listUsers))
 	m.HandleFunc("PATCH /api/users/{id}", s.admin(s.updateUser))
 	m.HandleFunc("DELETE /api/users/{id}", s.admin(s.deleteUser))
+	m.HandleFunc("DELETE /api/users/{id}/2fa", s.admin(s.resetUserTwoFactor))
+	m.HandleFunc("GET /api/2fa", s.engineer(s.getTwoFactor))
+	m.HandleFunc("POST /api/2fa/setup", s.engineer(s.setupTwoFactor))
+	m.HandleFunc("POST /api/2fa/confirm", s.engineer(s.confirmTwoFactor))
+	m.HandleFunc("POST /api/2fa/disable", s.engineer(s.disableTwoFactor))
 	m.HandleFunc("GET /api/hosts", s.auth(s.listHosts))
 	m.HandleFunc("GET /api/hosts/{id}", s.auth(s.getHost))
-	m.HandleFunc("PATCH /api/hosts/{id}", s.engineer(s.renameHost))
+	m.HandleFunc("PATCH /api/hosts/{id}", s.engineer(s.updateHost))
+	m.HandleFunc("GET /api/hosts/{id}/credentials", s.engineer(s.getCredentials))
+	m.HandleFunc("PUT /api/hosts/{id}/credentials", s.engineer(s.putCredentials))
+	m.HandleFunc("DELETE /api/hosts/{id}/credentials", s.engineer(s.deleteCredentials))
+	m.HandleFunc("POST /api/hosts/{id}/credentials/reveal", s.engineer(s.revealCredentials))
 	m.HandleFunc("PUT /api/hosts/{id}/port-names", s.engineer(s.putSNMPPortNames))
 	m.HandleFunc("DELETE /api/hosts/{id}", s.engineer(s.deleteHost))
 	m.HandleFunc("GET /api/hosts/{id}/chart", s.auth(s.chart))
@@ -713,10 +731,32 @@ func (s *Server) getHost(w http.ResponseWriter, r *http.Request, _ *User) {
 	writeJSON(w, 200, out[0])
 }
 
-func (s *Server) renameHost(w http.ResponseWriter, r *http.Request, _ *User) {
-	var in struct{ Name string }
-	if err := readJSON(r, &in, 4096); err != nil {
+// updateHost меняет название или описание устройства.
+func (s *Server) updateHost(w http.ResponseWriter, r *http.Request, _ *User) {
+	var in struct {
+		Name string
+		Note *string
+	}
+	if err := readJSON(r, &in, 32<<10); err != nil {
 		httpErr(w, 400, err.Error())
+		return
+	}
+	if in.Note != nil {
+		note := strings.TrimSpace(*in.Note)
+		if len([]rune(note)) > 2000 {
+			httpErr(w, 400, "описание до 2000 символов")
+			return
+		}
+		ok, err := s.st.SetHostNote(r.PathValue("id"), note)
+		if err != nil {
+			httpErr(w, 500, "не удалось сохранить описание")
+			return
+		}
+		if !ok {
+			httpErr(w, 404, "устройство не найдено")
+			return
+		}
+		writeJSON(w, 200, map[string]string{"note": note})
 		return
 	}
 	name := strings.TrimSpace(in.Name)

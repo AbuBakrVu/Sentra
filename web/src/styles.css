@@ -921,3 +921,19 @@ html[data-charts="l"] .charts { grid-template-columns: 1fr; }
 .set-theme h2 { font-size: 18px; margin: 12px 0 10px; }
 .set-theme .toolbar { margin: 0 0 8px; }
 html[data-theme="dark"] .uplot .u-cursor-x, html[data-theme="dark"] .uplot .u-cursor-y { border-color: #7F8B84; }
+
+/* Описание, логин и пароль устройства, двухфакторная проверка */
+.form textarea { font: inherit; color: var(--ink); padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); resize: vertical; }
+.form textarea:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px rgba(var(--ring), 0.14); }
+.dev-note p, .dev-cred p { margin: 0; }
+.dev-note .form { max-width: 640px; }
+.dev-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dev-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dev-open { display: grid; gap: 10px; margin: 0 0 10px; }
+.dev-open dt { font-size: 12px; color: var(--ink-2); }
+.dev-open dd { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dev-open code { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.form .code-input { font-size: 20px; letter-spacing: 0.3em; max-width: 180px; font-variant-numeric: tabular-nums; }
+.qr { border-radius: 8px; background: #fff; }
+.key { overflow-wrap: anywhere; user-select: all; }
+@media print { .dev-cred { display: none; } }

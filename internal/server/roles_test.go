@@ -38,7 +38,11 @@ const testPass = "fixture-password"
 
 func roleServer(t *testing.T) (*roleClient, map[string]int64, *Store) {
 	st := testStore(t)
-	s := &Server{st: st, eng: NewEngine(st), netmap: newNetmapper(), inet: newInetPoller(), pve: newPVEPoller(), vmw: newVMWPoller(),
+	vlt, _, err := openVault(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{st: st, vault: vlt, eng: NewEngine(st), netmap: newNetmapper(), inet: newInetPoller(), pve: newPVEPoller(), vmw: newVMWPoller(),
 		snmp: newSNMPPoller(), guest: newGuestPoller(), loginFails: map[string][]time.Time{}, cfg: Config{DataDir: t.TempDir()}}
 	c := &roleClient{t, s.Handler(), map[string]*http.Cookie{}}
 	ids := map[string]int64{}
@@ -67,7 +71,9 @@ func TestRoleMatrix(t *testing.T) {
 		roleViewer: {"GET /api/me", "GET /api/hosts", "GET /api/problems", "GET /api/inet", "GET /api/inet/wan", "GET /api/inet/outages",
 			"GET /api/inet/report.csv", "GET /api/netmap", "GET /api/hosts/x"},
 		roleOperator: {"POST /api/problems/1/ack"},
-		roleEngineer: {"PATCH /api/hosts/x", "PUT /api/hosts/x/port-names", "DELETE /api/hosts/x", "GET /api/hosts/x/windows-events",
+		roleEngineer: {"GET /api/hosts/x/credentials", "PUT /api/hosts/x/credentials", "DELETE /api/hosts/x/credentials", "POST /api/hosts/x/credentials/reveal",
+			"GET /api/2fa", "POST /api/2fa/setup", "POST /api/2fa/confirm", "POST /api/2fa/disable",
+			"PATCH /api/hosts/x", "PUT /api/hosts/x/port-names", "DELETE /api/hosts/x", "GET /api/hosts/x/windows-events",
 			"POST /api/hosts/x/maintenance", "GET /api/pve", "POST /api/pve", "DELETE /api/pve/x", "POST /api/pve/x/trust",
 			"GET /api/vmware", "POST /api/vmware", "DELETE /api/vmware/x", "POST /api/vmware/x/trust", "GET /api/snmp", "POST /api/snmp",
 			"PUT /api/snmp/x", "DELETE /api/snmp/x", "POST /api/ip", "POST /api/services", "GET /api/pbs", "POST /api/pbs", "PUT /api/inet",
@@ -76,6 +82,9 @@ func TestRoleMatrix(t *testing.T) {
 		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999"},
 	}
 	for need, list := range routes {
+		if need == roleAdmin {
+			list = append(list, "DELETE /api/users/999/2fa")
+		}
 		for _, r := range list {
 			method, path, _ := strings.Cut(r, " ")
 			if code := c.do("", method, path, "").Code; code != 401 {
