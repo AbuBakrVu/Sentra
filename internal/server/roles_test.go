@@ -79,9 +79,12 @@ func TestRoleMatrix(t *testing.T) {
 			"PUT /api/snmp/x", "DELETE /api/snmp/x", "POST /api/ip", "POST /api/services", "GET /api/pbs", "POST /api/pbs", "PUT /api/inet",
 			"POST /api/netmap/scan", "DELETE /api/netmap/scan", "PUT /api/netmap/schedule", "POST /api/netmap/networks",
 			"GET /api/netmap/nodes/x/terminal", "POST /api/netmap/devices", "PATCH /api/netmap/nodes", "DELETE /api/netmap/layout", "POST /api/enroll"},
-		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999", "DELETE /api/users/999/2fa"},
+		roleAdmin: {"POST /api/netmap/hidden", "GET /api/users", "POST /api/users", "PATCH /api/users/999", "DELETE /api/users/999"},
 	}
 	for need, list := range routes {
+		if need == roleAdmin {
+			list = append(list, "DELETE /api/users/999/2fa")
+		}
 		for _, r := range list {
 			method, path, _ := strings.Cut(r, " ")
 			if code := c.do("", method, path, "").Code; code != 401 {
