@@ -6,6 +6,8 @@ import { ago, bitrate, plural, shortRate, statusText } from '../format.js'
 import { when } from './Problems.jsx'
 import { autoLayout, buildTree, composeMap, subtree, virtual } from './netmapLayout.js'
 import { findPort, freshSNMP, isJack, portBanks, portState, shortPort, traffic, wireWidth } from './ports.js'
+import DeviceArt, { DeviceArtDefs } from './DeviceArt.jsx'
+import NetMapCore from './NetMapCore.jsx'
 import './NetMap.css'
 
 export const TYPES = {
@@ -14,28 +16,6 @@ export const TYPES = {
   pc: 'Компьютер', printer: 'Принтер', camera: 'Камера или регистратор', phone: 'IP-телефон', unknown: 'Не определено',
 }
 const typeName = (t) => TYPES[t] || { hub: 'Коммутатор без управления', net: 'Сеть' }[t] || t
-
-const glyph = {
-  router: <><circle cx="12" cy="12" r="8.5" /><path d="M12 10.5V5.8M10 7.6l2-2 2 2M12 13.5v4.7M10 16.4l2 2 2-2M5.6 12h3.9M7.6 10l2 2-2 2M18.4 12h-3.9M16.4 10l-2 2 2 2" /></>,
-  firewall: <><rect x="3.5" y="5" width="17" height="14" rx="1.8" /><path d="M3.5 9.7h17M3.5 14.3h17M9 5v4.7M15 5v4.7M12 9.7v4.6M7 9.7v4.6M17 9.7v4.6M9 14.3V19M15 14.3V19" /></>,
-  switch: <><rect x="2.5" y="8" width="19" height="8" rx="1.8" /><path d="M6 12.6v-1.2M9 12.6v-1.2M12 12.6v-1.2M15 12.6v-1.2M18 12.6v-1.2" /></>,
-  hub: <><rect x="2.5" y="8" width="19" height="8" rx="1.8" strokeDasharray="2.5 2.5" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></>,
-  ap: <><path d="M4 10.5a11.5 11.5 0 0 1 16 0M7 13.7a7.2 7.2 0 0 1 10 0M9.8 16.7a3.2 3.2 0 0 1 4.4 0M12 19.4h.01" /></>,
-  hypervisor: <><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8 12 3.5ZM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" /></>,
-  server: <><rect x="3.5" y="4" width="17" height="6.5" rx="1.8" /><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8" /><path d="M7 7.2h.01M7 16.7h.01M11 7.2h6M11 16.7h6" /></>,
-  vm: <><rect x="4" y="4" width="16" height="16" rx="2.5" strokeDasharray="3 2.4" /><path d="M8.5 9.2 12 7.4l3.5 1.8v4.3L12 15.6l-3.5-2.1ZM8.5 9.2 12 11l3.5-1.8M12 11v4.6" /></>,
-  nas: <><rect x="5" y="3.5" width="14" height="17" rx="2" /><path d="M8.5 7h7M8.5 10.5h7M8.5 14h7M12 17.4h.01" /></>,
-  pc: <><rect x="3" y="4.5" width="18" height="11.5" rx="1.8" /><path d="M9 20h6M12 16v4" /></>,
-  printer: <><path d="M7 9V4h10v5M7 17H4.8A1.3 1.3 0 0 1 3.5 15.700V10.300A1.3 1.3 0 0 1 4.8 9h14.400a1.3 1.3 0 0 1 1.3 1.300v5.400a1.3 1.3 0 0 1-1.3 1.300H17M7 14h10v6H7Z" /></>,
-  camera: <><rect x="3" y="7" width="12.5" height="10" rx="1.8" /><path d="m15.5 11 5.5-3v8l-5.5-3" /></>,
-  phone: <><path d="M6.5 3.8 9.2 4l1.3 4-2 1.700a12 12 0 0 0 5.8 5.800l1.7-2 4 1.3.2 2.700a2 2 0 0 1-2 2.200A15 15 0 0 1 4.3 5.800a2 2 0 0 1 2.2-2Z" /></>,
-  net: <path d="M7 18.500a4 4 0 0 1-.6-8A5.8 5.8 0 0 1 17.6 9.6 4.5 4.5 0 0 1 17 18.500Z" />,
-  unknown: <><circle cx="12" cy="12" r="8.5" /><path d="M9.7 9.700a2.4 2.4 0 1 1 3.5 2.100c-.8.4-1.2.9-1.2 1.700M12 16.600h.01" /></>,
-}
-
-function Glyph({ type, size = 24, ...rest }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>{glyph[type] || glyph.unknown}</svg>
-}
 
 const portNames = { 22: 'SSH', 23: 'Telnet', 80: 'HTTP', 443: 'HTTPS', 445: 'Общие папки', 3389: 'RDP', 1433: 'MS SQL', 1541: '1С', 5432: 'PostgreSQL', 8006: 'Proxmox', 8007: 'Proxmox Backup', 8291: 'WinBox', 9100: 'Печать', 554: 'RTSP', 5060: 'SIP', 902: 'VMware', 53: 'DNS' }
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
@@ -150,8 +130,17 @@ export default function NetMap({ canManage, isAdmin }) {
   const noname = real.filter((n) => n.noname).length
   const showOnly = (kind) => { setOnly(kind); setQuery(''); setView('list') }
 
+  const panels = <>
+    {selected && <Panel focus={focus} setFocus={setFocus} key={selected.id} node={selected} nodes={nodes} links={links} edit={data.edits[selected.id]} parent={parent} childrenOf={children} connect={connect} savePorts={savePorts} pickLine={pickLine} place={place} reload={load} canManage={canManage}
+      close={() => setSel(null)} pick={setSel} save={(p) => saveEdits({ [selected.id]: p })} added={loadHosts}
+      remove={isAdmin && selected.type !== 'net' ? () => hide([selected.id]) : null} />}
+    {!selected && selLine && <LinePanel key={selLine.a + '|' + selLine.b} line={selLine} nodes={nodes} parent={parent} canManage={canManage} save={saveLine} pick={setSel} close={() => setLine(null)} />}
+  </>
+  const branch = nodes.some((n) => n.id === focus) ? focus : null
+
   return (
     <div className="nm">
+      <DeviceArtDefs />
       <div className="nm-head">
         <div>
           <h1 className="headline">Карта сети</h1>
@@ -199,14 +188,13 @@ export default function NetMap({ canManage, isAdmin }) {
         <button type="button" className="link-btn" onClick={() => setNotice(null)}>Скрыть</button></p>}
       {!map && !running && !canManage && <p className="muted">Карты пока нет: её создаёт инженер или администратор.</p>}
 
-      {map && view === 'map' && (
-        <Canvas focus={nodes.some((n) => n.id === focus) ? focus : null} setFocus={setFocus} nodes={nodes} links={links} connect={connect} edits={data.edits} query={query} ends={ends} setEnds={setEnds} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine}
+      {map && view === 'map' && !ends && <NetMapCore nodes={nodes} links={links} query={query} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine} focus={branch} setFocus={setFocus} setEnds={setEnds}>
+        {(selected || selLine) && panels}</NetMapCore>}
+      {map && view === 'map' && ends && (
+        <Canvas focus={branch} setFocus={setFocus} nodes={nodes} links={links} connect={connect} edits={data.edits} query={query} setEnds={setEnds} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine}
           scanned={map.scanned} canManage={canManage} saveEdits={saveEdits}
           reset={() => api.netmapReset().then((edits) => setData((d) => ({ ...d, edits }))).catch((e) => setError(e.message))}>
-          {selected && <Panel focus={focus} setFocus={setFocus} key={selected.id} node={selected} nodes={nodes} links={links} edit={data.edits[selected.id]} parent={parent} childrenOf={children} connect={connect} savePorts={savePorts} pickLine={pickLine} place={place} reload={load} canManage={canManage}
-            close={() => setSel(null)} pick={setSel} save={(p) => saveEdits({ [selected.id]: p })} added={loadHosts}
-            remove={isAdmin && selected.type !== 'net' ? () => hide([selected.id]) : null} />}
-          {!selected && selLine && <LinePanel key={selLine.a + '|' + selLine.b} line={selLine} nodes={nodes} parent={parent} canManage={canManage} save={saveLine} pick={setSel} close={() => setLine(null)} />}
+          {panels}
         </Canvas>
       )}
       {map && view === 'list' && <List key={only} nodes={only === 'hidden' ? hidden : real} all={nodes} hide={isAdmin ? hide : null} links={links} query={query} only={only} showAll={() => setOnly('')} show={(id) => { setSel(id); setView('map') }} />}
@@ -447,28 +435,21 @@ function linkPath(p, c) {
   return `M${p.x},${p.y}V${c.y - 44}H${c.x}V${c.y}`
 }
 
-function Canvas({ focus, setFocus, nodes, links, edits, query, ends, setEnds, sel, setSel, line, pickLine, scanned, canManage, saveEdits, reset, connect, children }) {
+function Canvas({ focus, setFocus, nodes, links, edits, query, setEnds, sel, setSel, line, pickLine, scanned, canManage, saveEdits, reset, connect, children }) {
   const box = useRef(null)
   const [cam, setCam] = useState({ x: 0, y: 0, k: 1 })
   const [drag, setDrag] = useState(null) // { id, ids, dx, dy, over } — что тащим и над кем
   const act = useRef({ pts: new Map() })
 
-  const degree = useMemo(() => {
-    const d = {}
-    for (const l of links) { d[l.a] = (d[l.a] || 0) + 1; d[l.b] = (d[l.b] || 0) + 1 }
-    return d
-  }, [links])
-  const infra = useCallback((n) => ['router', 'firewall', 'switch', 'ap', 'net', 'hub', 'hypervisor'].includes(n.type) || degree[n.id] > 1, [degree])
   const shown = useMemo(() => {
-    const list = ends ? nodes : nodes.filter(infra)
-    if (!focus) return list
+    if (!focus) return nodes
     // ветка: само устройство, всё под ним и путь до верха карты
     const t = buildTree(nodes, links)
     const keep = subtree(t.children, focus)
     for (let p = t.parent.get(focus); p; p = t.parent.get(p)) keep.add(p)
-    return list.filter((n) => keep.has(n.id))
-  }, [nodes, links, ends, infra, focus])
-  const whole = ends && !focus // свои места устройств действуют только на полной карте
+    return nodes.filter((n) => keep.has(n.id))
+  }, [nodes, links, focus])
+  const whole = !focus // свои места устройств действуют только на полной карте
   const ids = useMemo(() => new Set(shown.map((n) => n.id)), [shown])
   const lines = useMemo(() => links.filter((l) => ids.has(l.a) && ids.has(l.b)), [links, ids])
   const [aspect, setAspect] = useState(1.8)
@@ -498,7 +479,7 @@ const p = e?.x != null && whole ? e : auto[n.id]
   }, [pos])
   const fitRef = useRef(fit)
   fitRef.current = fit
-  useLayoutEffect(() => { fitRef.current() }, [scanned, ends, aspect, focus])
+  useLayoutEffect(() => { fitRef.current() }, [scanned, aspect, focus])
 
   const zoom = useCallback((f, cx, cy) => setCam((c) => {
     const r = box.current.getBoundingClientRect()
@@ -654,10 +635,10 @@ const id = a.id, ids = a.ids
             return <g key={n.id} className={cls} transform={`translate(${p.x},${p.y})`} role="button" tabIndex={0}
               aria-label={`${typeName(n.type)} ${n.name}${n.host ? ', ' + statusText[n.host.status] : ''}`}
               onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(n.id) } }}>
-              <rect className="nm-tile" x="-24" y="-24" width="48" height="48" rx="14" />
-              <g transform="translate(-13,-13)"><Glyph type={n.type} size={26} /></g>
-              {n.host && <circle className="nm-dot" cx="20" cy="-20" r="6" />}
-              {n.fresh && <text className="nm-new" x="0" y="-30">новое</text>}
+              <rect className="nm-tile" x="-30" y="-27" width="60" height="55" rx="13" />
+              <DeviceArt type={n.type} size={54} x={-27} y={-27} />
+              {n.host && <circle className="nm-dot" cx="27" cy="-25" r="6" />}
+              {n.fresh && <text className="nm-new" x="0" y="-34">новое</text>}
               <text className="nm-name" y="40">{cut(shortName(n), 17)}<title>{n.name}</title></text>
               {n.ip && n.ip !== n.name && <text className="nm-ip" y="54">{n.ip}</text>}
               {t && cam.k > 0.5 && <text className={`nm-rate f-${t.state}`} y={n.ip && n.ip !== n.name ? 68 : 54}>{t.state === 'lost' ? 'нет связи' : t.state === 'off' ? 'порт выключен' : `↓ ${shortRate(t.down)}  ↑ ${shortRate(t.up)}`}</text>}
@@ -669,7 +650,7 @@ const id = a.id, ids = a.ids
         <button type="button" className="icon-btn" aria-label="Приблизить" onClick={() => zoom(1.3)}><Icon name="plus" size={18} /></button>
         <button type="button" className="icon-btn" aria-label="Отдалить" onClick={() => zoom(1 / 1.3)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg></button>
         <button type="button" className="btn" onClick={fit}>Показать всё</button>
-        <label className="chk-pill"><input type="checkbox" checked={ends} onChange={(e) => setEnds(e.target.checked)} />Конечные устройства</label>
+        <label className="chk-pill"><input type="checkbox" checked onChange={() => setEnds(false)} />Конечные устройства</label>
         {canManage && moved && <button type="button" className="btn" onClick={() => window.confirm('Вернуть автоматическую расстановку? Все устройства, которые вы передвинули, встанут на прежние места.') && reset()}>Расставить заново</button>}
       </div>
       {focus ? <p className="nm-focus">Показана ветка: {names.get(focus)} <button type="button" className="link-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setFocus(null)}>Вернуть всю карту</button></p>
@@ -811,7 +792,7 @@ function Panel({ focus, setFocus, node: n, nodes, links, edit, canManage, close,
   }
   return (
     <aside aria-label={n.name}>
-      <header><Glyph type={n.type} size={28} /><div><h2>{n.name}</h2><p className="muted small">{typeName(n.type)}</p></div>
+      <header><DeviceArt type={n.type} size={44} /><div><h2>{n.name}</h2><p className="muted small">{typeName(n.type)}</p></div>
         <button type="button" className="icon-btn" aria-label="Закрыть" onClick={close}><Icon name="close" size={16} /></button></header>
       {virtual(n) ? <p className="small">{n.descr}</p> : <>
         <p className="small">{n.host ? <span className={`badge s-${n.host.status}`}>{statusText[n.host.status]}</span>

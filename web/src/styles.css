@@ -79,7 +79,6 @@
   --on-port-busy: #3A2600;
   --map-tile: #F4F4F0;
   --map-tile-line: #D3D5CD;
-  --map-brand-line: #BCD0C2;
   --map-silent: #A3A69D;
   --map-sel: #1D1F1C;
   color-scheme: light;
@@ -176,7 +175,6 @@
     --on-port-busy: #1C1300;
     --map-tile: #313237;
     --map-tile-line: #525357;
-    --map-brand-line: #7A7B7E;
     --map-silent: #858689;
     --map-sel: #FFFFFF;
     color-scheme: dark;

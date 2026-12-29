@@ -1,0 +1,41 @@
+/* Карта без конечных устройств */
+.nc { border: 1px solid var(--line-soft); border-radius: var(--card); background: var(--surface); overflow: hidden; }
+.nc-top { position: relative; }
+.nc .nc-key { position: static; pointer-events: auto; margin: 0; padding: 14px 20px 0; font-size: 12.5px; color: var(--ink-2); }
+.nc-key b { font-weight: 400; }
+.nc-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 14px; }
+.nc-ctl .btn { font-size: 14px; } .nc-ctl .icon-btn { } .nc-ctl .chk-pill { background: var(--surface); }
+.nc-box { overflow-x: auto; padding: 14px 20px 18px; }
+.nc-in { position: relative; transform-origin: 0 0; }
+.nc-size { margin: 0 auto; }
+.nc-wires { position: absolute; inset: 0; overflow: visible; }
+.nc-in .dim { opacity: 0.18; }
+.nc-chip { position: absolute; pointer-events: none; height: 22px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11.5px; font-weight: 500; line-height: 19px; text-align: center; white-space: nowrap; }
+.nc-chip.c-lost { background: var(--crit); border-color: var(--crit); color: var(--on-crit); }
+.nc-chip.c-busy { background: var(--port-busy); border-color: var(--port-busy); color: var(--on-port-busy); }
+.nc-card { position: absolute; height: 62px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 10px; border: 1.5px solid var(--map-tile-line); border-radius: 14px; background: var(--map-tile); color: var(--ink); font: inherit; text-align: left; }
+button.nc-card { cursor: pointer; }
+.nc-card:hover { border-color: var(--accent); }
+.nc-card[aria-pressed="true"] { border-color: var(--map-sel); border-width: 2.5px; }
+.nc-card .art { flex: none; }
+.nc-name { flex: 1; min-width: 0; }
+.nc-card.gone { border-style: dashed; opacity: 0.6; }
+.nc-card b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.nc-card small { font-size: 12px; color: var(--ink-2); }
+.nc-card.warn { border-color: #D9A02B; }
+.nc-card.off { border: 2px dashed var(--crit); } .nc-card.off small { color: var(--crit); }
+.nc-load { flex: none; display: grid; justify-items: end; font-size: 11.5px; color: var(--ink-2); }
+.nc-load .hot { color: var(--warn); font-weight: 600; }
+.nc-time { padding: 14px 20px 16px; border-top: 1px solid var(--line-soft); }
+.nc-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 14px; } .nc-now b { font-size: 17px; }
+.nc-line { position: relative; height: 46px; margin-top: 6px; }
+.nc-line::before { content: ''; position: absolute; left: 0; right: 0; top: 31px; height: 4px; border-radius: 2px; background: var(--line); }
+.nc-ev { position: absolute; top: 2px; height: 16px; padding: 0; border: 0; border-radius: 4px; cursor: pointer; }
+.nc-ev.mild { background: #E3A92B; } .nc-ev.crit { background: var(--crit); }
+.nc-line input { position: absolute; left: -8px; top: 22px; width: calc(100% + 16px); height: 22px; margin: 0; padding: 0; appearance: none; background: none; border: 0; cursor: pointer; }
+.nc-line input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--accent); }
+.nc-line input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); }
+.nc-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); }
+.nc-what { display: grid; gap: 4px; min-height: 22px; margin: 10px 0 0; font-size: 14px; }
+.nc-what .mild::before, .nc-what .crit::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #E3A92B; } .nc-what .crit::before { background: var(--crit); }
+.nc-label { pointer-events: none; max-width: 190px; overflow: hidden; text-overflow: ellipsis; position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; white-space: nowrap; }
