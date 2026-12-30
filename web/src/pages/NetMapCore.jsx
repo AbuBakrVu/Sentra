@@ -1,10 +1,12 @@
 // Карта сети без конечных устройств: карточки, порты на концах линий и шкала за сутки.
+// Двигать, удалять и подписывать здесь можно так же, как на полной карте.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { bitrate, plural } from '../format.js'
 import Icon from '../Icons.jsx'
 import DeviceArt from './DeviceArt.jsx'
-import { coreLayout } from './netmapCore.js'
+import { useMapCamera } from './mapCamera.js'
+import { CARD_H, coreLayout } from './netmapCore.js'
 import { buildTree, subtree } from './netmapLayout.js'
 import { freshSNMP, wireWidth } from './ports.js'
 import './NetMapCore.css'
@@ -16,14 +18,15 @@ const clock = (min) => new Date(Date.now() - min * 60000).toLocaleTimeString('ru
 const long = (m) => (m < 60 ? `${m} мин` : m < DAY ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${Math.floor(m / DAY)} д ${Math.floor(m % DAY / 60)} ч`)
 const order = { busy: 1, lost: 2 }
 
-export default function NetMapCore({ nodes: all, links, query, sel, setSel, line, pickLine, focus, setFocus, setEnds, children }) {
+export default function NetMapCore({ nodes: all, links, query, sel, setSel, line, pickLine, focus, setFocus, setEnds, edits, scanned, canManage, saveEdits, connect, reset, children }) {
   const [channels, setChannels] = useState([])
   const [problems, setProblems] = useState(null)
   const [error, setError] = useState('')
   const [back, setBack] = useState(0) // сколько минут назад
-  const [zoom, setZoom] = useState(null) // null — вписать по ширине
-  const [room, setRoom] = useState(1000)
+  const [drag, setDrag] = useState(null) // { id, ids, dx, dy, over } — что тащим и над кем
   const box = useRef(null)
+  const act = useRef({ pts: new Map() })
+  const { cam, setCam, zoom } = useMapCamera(box)
 
   useEffect(() => {
     api.inet().then((r) => setChannels(r.config?.wan_channels || [])).catch(() => {}) // без канала карта начинается со шлюза
@@ -35,45 +38,93 @@ export default function NetMapCore({ nodes: all, links, query, sel, setSel, line
     return () => clearInterval(t)
   }, [])
 
-  const g = useMemo(() => {
-    if (!focus) return coreLayout(all, links, channels)
+  const tree = useMemo(() => buildTree(all, links), [all, links])
+  const branch = useMemo(() => {
+    if (!focus) return null
     // ветка: само устройство, всё под ним и путь до верха карты
-    const t = buildTree(all, links)
-    const keep = subtree(t.children, focus)
-    for (let p = t.parent.get(focus); p; p = t.parent.get(p)) keep.add(p)
-    return coreLayout(all.filter((n) => keep.has(n.id)), links.filter((l) => keep.has(l.a) && keep.has(l.b)), channels)
-  }, [all, links, channels, focus])
+    const keep = subtree(tree.children, focus)
+    for (let p = tree.parent.get(focus); p; p = tree.parent.get(p)) keep.add(p)
+    return keep
+  }, [tree, focus])
+  // свои места устройств действуют только на всей карте, ветка раскладывается сама
+  const placed = useMemo(() => (focus ? {} : Object.fromEntries(Object.entries(edits).filter(([, e]) => e.cx != null).map(([id, e]) => [id, { cx: e.cx, cy: e.cy }]))), [edits, focus])
+  const still = useMemo(() => (branch
+    ? coreLayout(all.filter((n) => branch.has(n.id)), links.filter((l) => branch.has(l.a) && branch.has(l.b)), channels)
+    : coreLayout(all, links, channels, placed)), [all, links, channels, branch, placed])
+  const g = useMemo(() => (drag ? coreLayout(all, links, channels, { ...placed, ...drag.to }) : still), [all, links, channels, placed, still, drag])
 
-  useLayoutEffect(() => {
-    const el = box.current
-    const measure = () => setRoom(el.clientWidth - 40)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const whole = Math.min(1.1, room / g.width)
-  const k = zoom ?? Math.max(MIN_SCALE, whole)
-  // при смене масштаба середина окна остаётся на месте
-  const last = useRef(null)
-  useLayoutEffect(() => {
-    const el = box.current
-    const at = last.current === null ? 0.5 : (el.scrollLeft + el.clientWidth / 2) / last.current
-    el.scrollLeft = at * el.scrollWidth - el.clientWidth / 2
-    last.current = el.scrollWidth
-  }, [k, g.width])
-  const scale = (f) => setZoom(Math.min(2.2, Math.max(0.2, k * f)))
+  const fit = useCallback((whole) => {
+    const r = box.current.getBoundingClientRect()
+    const { x0, y0, x1, y1 } = still.box
+    const top = 46, h = r.height - top - 70 // сверху подписи, снизу кнопки
+    const all = Math.min(1.1, (r.width - 40) / (x1 - x0), h / (y1 - y0))
+    const k = whole ? all : Math.max(MIN_SCALE, all)
+    setCam({ k, x: r.width / 2 - k * (x0 + x1) / 2, y: top - k * y0 + Math.max(0, (h - k * (y1 - y0)) / 2) })
+  }, [still, setCam])
+  const fitRef = useRef(fit)
+  fitRef.current = fit
+  useLayoutEffect(() => { fitRef.current(false) }, [scanned, focus, channels])
 
-  // мышью карту таскают, на сенсорном экране она листается сама
-  const drag = useRef(null)
-  const down = (e) => { if (e.pointerType === 'mouse' && e.button === 0) drag.current = { x: e.clientX, left: box.current.scrollLeft, moved: false } }
-  const move = (e) => {
-    const d = drag.current
-    if (!d || !(e.buttons & 1)) return
-    if (Math.abs(e.clientX - d.x) > 4) d.moved = true
-    if (d.moved) box.current.scrollLeft = d.left - (e.clientX - d.x)
+  const q = query.trim().toLowerCase()
+  const hit = useCallback((n) => [n.name, n.ip, n.mac, n.descr, ...(n.ips || [])].some((v) => v && v.toLowerCase().includes(q)), [q])
+  const centre = (c) => {
+    const r = box.current.getBoundingClientRect()
+    setCam((old) => { const k = Math.max(old.k, 0.8); return { k, x: r.width / 2 - k * (c.x + c.w / 2), y: r.height / 2 - k * (c.y + CARD_H / 2) } })
   }
-  const click = (e, f) => { e.stopPropagation(); if (!drag.current?.moved) f(); drag.current = null }
+  const show = useRef(null)
+  show.current = (test) => { const c = still.cards.find((x) => x.node && test(x.node)); if (c) centre(c) }
+  useEffect(() => { if (q) show.current(hit) }, [q, hit])
+  useEffect(() => { if (sel) show.current((n) => n.id === sel) }, []) // eslint-disable-line -- пришли из списка
+
+  const down = (e, id, link) => {
+    if (e.button > 0) return
+    e.stopPropagation()
+    box.current.setPointerCapture(e.pointerId)
+    const a = act.current
+    a.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    a.start = { x: e.clientX, y: e.clientY }
+    const one = a.pts.size === 1
+    a.id = one ? id : undefined
+    a.link = one ? link : undefined
+    a.alone = e.shiftKey
+    a.moved = !one
+    if (!one) setDrag(null)
+  }
+  const move = (e) => {
+    const a = act.current
+    const p = a.pts.get(e.pointerId)
+    if (!p) return
+    if (!a.moved && Math.hypot(e.clientX - a.start.x, e.clientY - a.start.y) < 5) return
+    a.moved = true
+    const r = box.current.getBoundingClientRect()
+    if (a.pts.size === 2) {
+      const [o] = [...a.pts].filter(([k]) => k !== e.pointerId).map(([, v]) => v)
+      zoom(Math.hypot(e.clientX - o.x, e.clientY - o.y) / (Math.hypot(p.x - o.x, p.y - o.y) || 1), (e.clientX + o.x) / 2 - r.left, (e.clientY + o.y) / 2 - r.top)
+    } else if (a.id && canManage && !focus) {
+      const dx = (e.clientX - a.start.x) / cam.k, dy = (e.clientY - a.start.y) / cam.k
+      const under = subtree(tree.children, a.id)
+      const at = { x: (e.clientX - r.left - cam.x) / cam.k, y: (e.clientY - r.top - cam.y) / cam.k }
+      const over = still.cards.find((c) => c.node && c.node.type !== 'net' && !under.has(c.id) && at.x > c.x && at.x < c.x + c.w && at.y > c.y && at.y < c.y + CARD_H)?.id
+      setDrag({ id: a.id, over, to: Object.fromEntries(still.cards.filter((c) => under.has(c.id)).map((c) => {
+        const go = !a.alone || c.id === a.id // с Shift остальные остаются на месте
+        return [c.id, { cx: Math.round(c.x + c.w / 2 + (go ? dx : 0)), cy: Math.round(c.y + (go ? dy : 0)) }]
+      })) })
+    } else if (!a.id || !canManage || focus) setCam((c) => ({ ...c, x: c.x + e.clientX - p.x, y: c.y + e.clientY - p.y }))
+    a.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  }
+  const up = (e) => {
+    const a = act.current
+    if (!a.pts.delete(e.pointerId)) return
+    if (e.type === 'pointerup' && !a.moved) {
+      if (a.link) pickLine(a.link.a, a.link.b)
+      else setSel(a.id || null)
+    }
+    if (drag && e.type === 'pointerup') {
+      if (!drag.over) saveEdits(drag.to)
+      else if (tree.parent.get(drag.id) !== drag.over) connect(drag.id, drag.over)
+    }
+    setDrag(null)
+  }
 
   const now = Date.now() / 1000
   const at = now - back * 60
@@ -97,8 +148,7 @@ export default function NetMapCore({ nodes: all, links, query, sel, setSel, line
   }
   const on = g.cards.some((c) => c.id === sel) ? sel : null
   const near = on ? new Set([on, ...g.wires.filter((w) => w.a === on || w.b === on).flatMap((w) => [w.a, w.b])]) : line ? new Set([line.a, line.b]) : null
-  const q = query.trim().toLowerCase()
-  const miss = (n) => q && ![n.name, n.ip, n.mac, n.descr, ...(n.ips || [])].some((v) => v && v.toLowerCase().includes(q))
+  const miss = (n) => q && !hit(n)
   const wires = g.wires.map((w) => {
     const picked = on ? w.a === on || w.b === on : !!line && w.link === line
     return { ...w, state: stateOf(w), picked, dim: near && !picked ? ' dim' : '' }
@@ -111,19 +161,14 @@ export default function NetMapCore({ nodes: all, links, query, sel, setSel, line
 
   return (
     <div className="nc">
-      <div className="nc-top">
-        {focus ? <p className="nc-key">Показана ветка: {all.find((n) => n.id === focus)?.name} <button type="button" className="link-btn" onClick={() => setFocus(null)}>Вернуть всю карту</button></p>
-          : <p className="nm-legend nc-key">{wires.some((w) => w.flow) && <><span className="l-wide">толще — больше трафика</span><span className="l-busy">порт загружен от 70%</span></>}<span className="l-lost">нет связи</span>
-            {has('behind') && <span className="l-behind">где-то за этим портом</span>}{has('guess') && <span className="l-guess">порт неизвестен</span>}<b>10G, 1G — скорость порта</b></p>}
-        <div className="nc-box" ref={box} onPointerDown={down} onPointerMove={move} onClick={(e) => click(e, () => setSel(null))}>
-          {g.cards.length === 0 && <p className="muted">Коммутаторов и маршрутизаторов на карте пока нет.</p>}
-          <div className="nc-size" style={{ width: g.width * k, height: g.height * k }}>
-            <div className="nc-in" style={{ width: g.width, height: g.height, transform: `scale(${k})` }}>
-              <svg className="nc-wires" width={g.width} height={g.height} aria-hidden="true">
+      <div className="nm-stage nc-stage" ref={box} onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        {g.cards.length === 0 && <p className="muted nc-empty">Коммутаторов и маршрутизаторов на карте пока нет.</p>}
+        <div className="nc-in" style={{ transform: `translate(${cam.x}px,${cam.y}px) scale(${cam.k})` }}>
+              <svg className="nc-wires" style={{ left: g.box.x0, top: g.box.y0 }} width={g.box.x1 - g.box.x0} height={g.box.y1 - g.box.y0} viewBox={`${g.box.x0} ${g.box.y0} ${g.box.x1 - g.box.x0} ${g.box.y1 - g.box.y0}`} aria-hidden="true">
                 {wires.map((w) => {
                   const live = !back && w.flow?.down != null
                   const size = live ? wireWidth(w.flow) : 0
-                  return <g key={w.key} className={`nm-link k-${w.link?.kind || 'direct'}${w.state === 'plain' ? '' : ` live f-${w.state}`}${w.dim}`} onClick={w.link ? (e) => click(e, () => pickLine(w.link.a, w.link.b)) : undefined}>
+                  return <g key={w.key} className={`nm-link k-${w.link?.kind || 'direct'}${w.state === 'plain' ? '' : ` live f-${w.state}`}${w.dim}`} onPointerDown={w.link ? (e) => down(e, undefined, w.link) : undefined}>
                     <path className="nm-hit" d={w.d}><title>{tip(w)}</title></path>
                     <path className="nm-wire" d={w.d} style={size ? { strokeWidth: size } : undefined} />
                     {animated && live && w.flow.down + w.flow.up > 0 && <path className="nm-flow" d={w.d} style={{ animationDuration: `${(3.4 - size * 0.22).toFixed(2)}s`, animationDirection: w.flow.down < w.flow.up ? 'reverse' : undefined }} />}
@@ -141,23 +186,26 @@ export default function NetMapCore({ nodes: all, links, query, sel, setSel, line
                 const fresh = !back && !off && h && (h.kind === 'snmp' ? freshSNMP(h) : h.online)
                 const load = [['ЦП', m.cpu_usage_percent, 'cpu'], ['ОЗУ', m.mem_used_percent, 'mem']].filter((x) => x[1] != null)
                 const under = off ? 'нет связи' : n.gone ? 'не найдено' : c.behind ? `${c.behind} ${plural(c.behind, 'устройство', 'устройства', 'устройств')}` : n.ip !== n.name ? n.ip : ''
-                return <button key={c.id} type="button" className={`nc-card${off ? ' off' : mine.some((e) => e.severity > 0) ? ' warn' : ''}${n.gone ? ' gone' : ''}${faded || (miss(n) ? ' dim' : '')}`} aria-pressed={on === c.id} style={place}
-                  onClick={(e) => click(e, () => setSel(on === c.id ? null : c.id))}>
+                return <button key={c.id} type="button" className={`nc-card${off ? ' off' : mine.some((e) => e.severity > 0) ? ' warn' : ''}${n.gone ? ' gone' : ''}${faded || (miss(n) ? ' dim' : '')}${drag?.over === c.id ? ' over' : ''}${drag?.to[c.id] ? ' dragged' : ''}`} aria-pressed={on === c.id} style={place}
+                  onPointerDown={(e) => down(e, c.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(c.id) } }}>
                   <DeviceArt type={n.type} size={42} />
                   <span className="nc-name"><b title={n.name}>{n.name}</b>{under && <small>{under}</small>}</span>
                   {fresh && load.length > 0 && <span className="nc-load">{load.map(([t, v, key]) => <span key={key} className={mine.some((e) => e.key === key) ? 'hot' : ''}>{t} {Math.round(v)}%</span>)}</span>}
                 </button>
               })}
-            </div>
-          </div>
         </div>
-        <div className="nc-ctl">
-          <button type="button" className="icon-btn" aria-label="Приблизить" onClick={() => scale(1.25)}><Icon name="plus" size={18} /></button>
-          <button type="button" className="icon-btn" aria-label="Отдалить" onClick={() => scale(1 / 1.25)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg></button>
-          <button type="button" className="btn" onClick={() => setZoom(whole)}>Показать всё</button>
+        <div className="nm-ctl" onPointerDown={(e) => e.stopPropagation()}>
+          <button type="button" className="icon-btn" aria-label="Приблизить" onClick={() => zoom(1.3)}><Icon name="plus" size={18} /></button>
+          <button type="button" className="icon-btn" aria-label="Отдалить" onClick={() => zoom(1 / 1.3)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+          <button type="button" className="btn" onClick={() => fit(true)}>Показать всё</button>
           <label className="chk-pill"><input type="checkbox" checked={false} onChange={() => setEnds(true)} />Конечные устройства</label>
+          {canManage && Object.keys(placed).length > 0 && <button type="button" className="btn" onClick={() => window.confirm('Вернуть автоматическую расстановку? Все устройства, которые вы передвинули на этой карте, встанут на прежние места.') && reset()}>Расставить заново</button>}
         </div>
-        {children && <div className="nm-panel">{children}</div>}
+        {focus ? <p className="nm-focus">Показана ветка: {all.find((n) => n.id === focus)?.name} <button type="button" className="link-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setFocus(null)}>Вернуть всю карту</button></p>
+          : <p className="nm-legend">{wires.some((w) => w.flow) && <><span className="l-wide">толще — больше трафика</span><span className="l-busy">порт загружен от 70%</span></>}<span className="l-lost">нет связи</span>
+            {has('behind') && <span className="l-behind">где-то за этим портом</span>}{has('guess') && <span className="l-guess">порт неизвестен</span>}<b>10G, 1G — скорость порта</b></p>}
+        {drag && <p className="nm-hint">{drag.over ? `Отпустите, чтобы подключить к ${nameOf(drag.over)}` : 'Перетащите на другое устройство, чтобы подключить к нему'}</p>}
+        {children && <div className="nm-panel" onPointerDown={(e) => e.stopPropagation()}>{children}</div>}
       </div>
       <section className="nc-time" aria-label="Что было за сутки">
         <div className="nc-now"><b>{back ? clock(back) : 'Сейчас'}</b>

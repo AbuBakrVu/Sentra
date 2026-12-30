@@ -7,6 +7,7 @@ import { when } from './Problems.jsx'
 import { autoLayout, buildTree, composeMap, subtree, virtual } from './netmapLayout.js'
 import { findPort, freshSNMP, isJack, portBanks, portState, shortPort, traffic, wireWidth } from './ports.js'
 import DeviceArt, { DeviceArtDefs } from './DeviceArt.jsx'
+import { useMapCamera } from './mapCamera.js'
 import NetMapCore from './NetMapCore.jsx'
 import './NetMap.css'
 
@@ -98,7 +99,7 @@ export default function NetMap({ canManage, isAdmin }) {
     const before = {}
     const patch = {}
     const moving = subtree(children, id)
-    for (const x of moving) if (x === id || data.edits[x]?.x != null) { before[x] = data.edits[x] || {}; patch[x] = { x: undefined, y: undefined } }
+    for (const x of moving) if (x === id || data.edits[x]?.x != null || data.edits[x]?.cx != null) { before[x] = data.edits[x] || {}; patch[x] = { x: undefined, y: undefined, cx: undefined, cy: undefined } }
     if (change.top) for (const [x, e] of Object.entries(data.edits)) if (e.top && x !== id) { before[x] = e; patch[x] = { ...patch[x], top: undefined } }
     patch[id] = { ...patch[id], ...change }
     if (!await saveEdits(patch)) return false
@@ -117,6 +118,8 @@ export default function NetMap({ canManage, isAdmin }) {
       setNotice({ text: on ? `Удалено с карты: ${what}.${list.some((n) => n.host) ? ' Мониторинг при этом продолжается.' : ''}` : `Возвращено на карту: ${what}.`, undo: () => { setNotice(null); hide(ids, !on) } })
     } catch (e) { setError(e.message) }
   }
+  // Расстановка у карты с конечными устройствами и без них своя.
+  const resetLayout = (view) => api.netmapReset(view).then((edits) => setData((d) => ({ ...d, edits }))).catch((e) => setError(e.message))
   const connect = async (id, to, own, remote) => {
     const name = (x) => nodes.find((n) => n.id === x)?.name || x
     if (await place(id, { parent: to, port: undefined, top: undefined }, `${name(id)} теперь подключено к ${name(to)}${remote ? `, ${remote}` : ''}.`) && (own || remote)) await savePorts(id, to, own, remote)
@@ -188,12 +191,13 @@ export default function NetMap({ canManage, isAdmin }) {
         <button type="button" className="link-btn" onClick={() => setNotice(null)}>Скрыть</button></p>}
       {!map && !running && !canManage && <p className="muted">Карты пока нет: её создаёт инженер или администратор.</p>}
 
-      {map && view === 'map' && !ends && <NetMapCore nodes={nodes} links={links} query={query} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine} focus={branch} setFocus={setFocus} setEnds={setEnds}>
+      {map && view === 'map' && !ends && <NetMapCore nodes={nodes} links={links} query={query} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine} focus={branch} setFocus={setFocus} setEnds={setEnds}
+        edits={data.edits} scanned={map.scanned} canManage={canManage} saveEdits={saveEdits} connect={connect} reset={() => resetLayout('core')}>
         {(selected || selLine) && panels}</NetMapCore>}
       {map && view === 'map' && ends && (
         <Canvas focus={branch} setFocus={setFocus} nodes={nodes} links={links} connect={connect} edits={data.edits} query={query} setEnds={setEnds} sel={sel} setSel={setSel} line={selLine} pickLine={pickLine}
           scanned={map.scanned} canManage={canManage} saveEdits={saveEdits}
-          reset={() => api.netmapReset().then((edits) => setData((d) => ({ ...d, edits }))).catch((e) => setError(e.message))}>
+          reset={() => resetLayout()}>
           {panels}
         </Canvas>
       )}
@@ -437,7 +441,7 @@ function linkPath(p, c) {
 
 function Canvas({ focus, setFocus, nodes, links, edits, query, setEnds, sel, setSel, line, pickLine, scanned, canManage, saveEdits, reset, connect, children }) {
   const box = useRef(null)
-  const [cam, setCam] = useState({ x: 0, y: 0, k: 1 })
+  const { cam, setCam, zoom } = useMapCamera(box)
   const [drag, setDrag] = useState(null) // { id, ids, dx, dy, over } — что тащим и над кем
   const act = useRef({ pts: new Map() })
 
@@ -476,28 +480,10 @@ const p = e?.x != null && whole ? e : auto[n.id]
     const top = 30, h = r.height - top - 64 // сверху подписи линий, снизу кнопки
     const k = Math.min(1.15, r.width / (x1 - x0), h / (y1 - y0))
     setCam({ k, x: r.width / 2 - k * (x0 + x1) / 2, y: k * (y1 - y0) < h * 0.7 ? top + 10 - k * y0 : top + h / 2 - k * (y0 + y1) / 2 })
-  }, [pos])
+  }, [pos, setCam])
   const fitRef = useRef(fit)
   fitRef.current = fit
   useLayoutEffect(() => { fitRef.current() }, [scanned, aspect, focus])
-
-  const zoom = useCallback((f, cx, cy) => setCam((c) => {
-    const r = box.current.getBoundingClientRect()
-    const px = cx ?? r.width / 2, py = cy ?? r.height / 2
-    const k = Math.min(2.5, Math.max(0.08, c.k * f))
-    return { k, x: px - (px - c.x) * k / c.k, y: py - (py - c.y) * k / c.k }
-  }), [])
-  useEffect(() => {
-    const el = box.current
-    const wheel = (e) => {
-      if (e.target.closest('.nm-panel')) return
-      e.preventDefault()
-      const r = el.getBoundingClientRect()
-      zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top)
-    }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [zoom])
 
   // поиск: подсвечиваем и показываем первое совпадение
   const q = query.trim().toLowerCase()
@@ -506,7 +492,7 @@ const p = e?.x != null && whole ? e : auto[n.id]
     const p = pos[id]
     const r = box.current?.getBoundingClientRect()
     if (p && r) setCam((c) => { const k = Math.max(c.k, 0.8); return { k, x: r.width / 2 - k * p.x, y: r.height / 2 - k * p.y } })
-  }, [pos])
+  }, [pos, setCam])
   const centreRef = useRef(centre)
   centreRef.current = centre
   useEffect(() => {

@@ -64,6 +64,19 @@ func TestNetmap(t *testing.T) {
 	if b := do(s.resetNetmapLayout, "DELETE", "", 200, admin); !strings.Contains(b, "Касса") || strings.Contains(b, `"x"`) {
 		t.Errorf("сброс раскладки: %s", b)
 	}
+	// у карты без конечных устройств свои места, сбрасываются они отдельно
+	do(s.patchNetmap, "PATCH", `{"192.168.7.5":{"x":10,"y":20,"cx":30,"cy":40}}`, 200, admin)
+	do(s.patchNetmap, "PATCH", `{"192.168.7.5":{"cx":30}}`, 400, admin)
+	do(s.patchNetmap, "PATCH", `{"192.168.7.5":{"cx":1e9,"cy":0}}`, 400, admin)
+	if b := do(s.resetNetmapLayout, "DELETE", "", 200, admin); strings.Contains(b, `"x"`) || !strings.Contains(b, `"cx":30`) {
+		t.Errorf("сброс полной карты: %s", b)
+	}
+	do(s.patchNetmap, "PATCH", `{"192.168.7.5":{"x":10,"y":20,"cx":30,"cy":40,"name":"Касса"}}`, 200, admin)
+	core := httptest.NewRecorder()
+	s.resetNetmapLayout(core, httptest.NewRequest("DELETE", "/api/netmap/layout?view=core", nil), admin)
+	if b := core.Body.String(); core.Code != 200 || strings.Contains(b, `"cx"`) || !strings.Contains(b, `"x":10`) {
+		t.Errorf("сброс карты без конечных устройств: %s", b)
+	}
 
 	// расписание
 	for _, bad := range []string{`{"mode":"hourly"}`, `{"mode":"interval","every":0,"unit":"day"}`, `{"mode":"interval","every":13,"unit":"month"}`,

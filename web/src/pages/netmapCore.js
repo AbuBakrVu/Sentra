@@ -58,7 +58,9 @@ function rowsOf(core, links) {
 }
 
 // channels — каналы провайдеров: { name, host, iface }.
-export function coreLayout(nodes, links, channels = []) {
+// moved — куда человек поставил устройства: id → { cx, cy }, середина карточки по
+// горизонтали и её верх. Отсчёт от середины карты, поэтому новые устройства их не сдвигают.
+export function coreLayout(nodes, links, channels = [], moved = {}) {
   const core = coreNodes(nodes, links)
   const byId = new Map(core.map((n) => [n.id, n]))
   const inner = links.filter((l) => byId.has(l.a) && byId.has(l.b))
@@ -74,6 +76,11 @@ export function coreLayout(nodes, links, channels = []) {
   rows.forEach((row, r) => row.forEach((id, i) => Object.assign(cards.get(id), { row: r, col: i })))
 
   const wires = []
+  const attach = (w) => {
+    const [s, e] = w.ends
+    s.card[w.peer ? 'side' : 'bottom'].push(s)
+    e.card[w.peer ? 'side' : w.under ? 'bottom' : 'top'].push(e)
+  }
   const add = (key, link, a, b, pa, pb, label) => {
     if (cards.get(a).row > cards.get(b).row || (cards.get(a).row === cards.get(b).row && cards.get(a).col > cards.get(b).col)) [a, b, pa, pb] = [b, a, pb, pa]
     const A = cards.get(a), B = cards.get(b)
@@ -84,12 +91,11 @@ export function coreLayout(nodes, links, channels = []) {
     const flow = traffic({ a, b, a_ports: pa ? [pa] : [], b_ports: pb ? [pb] : [] }, byId.get(a) || { id: a }, byId.get(b) || { id: b })
     const w = { key, link, a, b, peer, under: A.row === B.row && !peer, label, ports, flow }
     const speed = speedOf(ports[0]) || speedOf(ports[1])
-    w.ends = [[A, pa, 'bottom', B], [B, pb, w.under ? 'bottom' : 'top', A]].map(([card, name, side, other], i) => {
+    w.ends = [[A, pa, B], [B, pb, A]].map(([card, name, other], i) => {
       const text = [name && cut(shortPort(name)), i === 1 && speed].filter(Boolean).join(' · ')
-      const chip = { text, title: name, w: chipW(text), other }
-      card[peer ? 'side' : side].push(chip)
-      return chip
+      return { text, title: name, w: chipW(text), card, other }
     })
+    attach(w)
     wires.push(w)
   }
   for (const c of wan) add(c.id, null, c.id, c.to, '', c.iface)
@@ -101,11 +107,14 @@ export function coreLayout(nodes, links, channels = []) {
   // Карточка не уже своих портов, поэтому подписи соседей не сталкиваются.
   const lines = (chips) => Array.from({ length: Math.ceil(chips.length / CHIPS) }, (_, i) => chips.slice(i * CHIPS, (i + 1) * CHIPS))
   const sum = (chips) => chips.reduce((n, c) => n + c.w + 6, -6)
-  const order = (x, y) => (x.other.col + 0.5) / rows[x.other.row].length - (y.other.col + 0.5) / rows[y.other.row].length
-  for (const c of cards.values()) {
-    for (const s of ['top', 'bottom', 'side']) c[s].sort(order)
-    c.w = Math.max(CARD_W, ...lines(c.top).map(sum), ...lines(c.bottom).map(sum))
+  const fit = (order) => {
+    for (const c of cards.values()) {
+      for (const side of ['top', 'bottom', 'side']) c[side].sort(order)
+      c.w = Math.max(CARD_W, ...lines(c.top).map(sum), ...lines(c.bottom).map(sum))
+    }
   }
+  const part = (c) => (c.col + 0.5) / rows[c.row].length
+  fit((x, y) => part(x.other) - part(y.other))
   const gapAfter = (row, i) => {
     const between = wires.filter((w) => w.peer && w.a === row[i] && w.b === row[i + 1])
     return between.length ? Math.max(...between.map((w) => w.ends[0].w + w.ends[1].w)) + PEER_LINE + 12 : GAP_X
@@ -122,19 +131,62 @@ export function coreLayout(nodes, links, channels = []) {
     row.forEach((id, i) => { const c = cards.get(id); c.x = x; c.y = y; x += c.w + (gaps[r][i] || 0) })
     y += CARD_H + (tall - CARD_H) / 2 + many('bottom') * CHIP_STEP + GAP_Y
   })
+  // Середина карты — ноль по горизонтали.
+  for (const c of cards.values()) c.x -= width / 2
+  if ([...cards.keys()].some((id) => moved[id])) {
+    // То, что человек сам не ставил, едет вслед за устройством сверху, провайдер — за шлюзом.
+    const { parent } = buildTree(core, inner)
+    const shift = new Map()
+    for (const id of rows.flat()) {
+      const c = cards.get(id), m = moved[id]
+      if (!c.wan) shift.set(id, m ? { x: m.cx - c.x - c.w / 2, y: m.cy - c.y } : shift.get(parent.get(id)) || { x: 0, y: 0 })
+    }
+    for (const c of cards.values()) {
+      const d = shift.get(c.wan ? c.wan.to : c.id)
+      c.mid = c.x + c.w / 2 + d.x
+      c.y += d.y
+      Object.assign(c, { top: [], bottom: [], side: [] })
+    }
+    // с какой стороны подходит линия, теперь решает место карточек
+    for (const w of wires) {
+      const [s, e] = w.ends
+      const level = Math.abs(s.card.y - e.card.y) < CARD_H + CHIP_H
+      if (level ? s.card.mid > e.card.mid : s.card.y > e.card.y) { turn(w); w.ends.reverse() }
+      const [p, q] = w.ends.map((x) => x.card)
+      const room = q.mid - q.w / 2 - p.mid - p.w / 2
+      const between = [...cards.values()].some((c) => c !== p && c !== q && c.mid > p.mid && c.mid < q.mid && Math.abs(c.y - p.y) < CARD_H)
+      w.peer = level && !between && room > w.ends[0].w + w.ends[1].w + 30
+      w.under = level && !w.peer
+      attach(w)
+    }
+    fit((x, y) => x.other.mid - y.other.mid)
+    for (const c of cards.values()) c.x = c.mid - c.w / 2
+  }
   for (const c of cards.values()) {
     for (const s of ['top', 'bottom']) lines(c[s]).forEach((chips, i) => {
       let x = c.x + (c.w - sum(chips)) / 2
       for (const k of chips) { k.x = x; k.y = s === 'top' ? c.y - (i + 1) * CHIP_STEP : c.y + CARD_H + 6 + i * CHIP_STEP; x += k.w + 6 }
     })
     for (const right of [true, false]) {
-      const chips = c.side.filter((k) => (k.other.col > c.col) === right)
+      const chips = c.side.filter((k) => (k.other.x > c.x) === right)
       chips.forEach((k, i) => { k.x = right ? c.x + c.w + 6 : c.x - 6 - k.w; k.y = c.y + CARD_H / 2 - (chips.length * CHIP_STEP - 6) / 2 + i * CHIP_STEP })
     }
   }
   for (const w of wires) Object.assign(w, wirePath(w))
-  const under = wires.some((w) => w.under && w.ends[0].other.row === rows.length - 1)
-  return { cards: [...cards.values()], wires, width, height: Math.max(CARD_H, y - GAP_Y) + (under ? 44 : 4) }
+  const all = [...cards.values()]
+  const chips = wires.flatMap((w) => w.ends)
+  const box = all.length === 0 ? { x0: 0, y0: 0, x1: CARD_W, y1: CARD_H } : {
+    x0: Math.min(...all.map((c) => c.x), ...chips.map((c) => c.x)), x1: Math.max(...all.map((c) => c.x + c.w), ...chips.map((c) => c.x + c.w)),
+    y0: Math.min(...all.map((c) => c.y), ...chips.map((c) => c.y)), y1: Math.max(...all.map((c) => c.y + CARD_H), ...chips.map((c) => c.y + CHIP_H), ...wires.filter((w) => w.under).map((w) => w.mid.y + 12)),
+  }
+  return { cards: all, wires, box }
+}
+
+// Линия идёт сверху вниз, поэтому после перестановки её концы могут поменяться местами.
+function turn(w) {
+  [w.a, w.b] = [w.b, w.a]
+  w.ports.reverse()
+  if (w.flow?.down != null) w.flow = { ...w.flow, down: w.flow.up, up: w.flow.down }
 }
 
 function wirePath({ ends: [s, e], peer, under }) {

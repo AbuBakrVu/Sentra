@@ -40,8 +40,11 @@ type netmapConfig struct {
 
 // nodeEdit — правки человека поверх результатов сканирования.
 type nodeEdit struct {
-	X    *float64 `json:"x,omitempty"`
-	Y    *float64 `json:"y,omitempty"`
+	X *float64 `json:"x,omitempty"`
+	Y *float64 `json:"y,omitempty"`
+	// место на карте без конечных устройств, раскладка там своя
+	CX   *float64 `json:"cx,omitempty"`
+	CY   *float64 `json:"cy,omitempty"`
 	Name string   `json:"name,omitempty"`
 	Type string   `json:"type,omitempty"`
 	// подключение, заданное вручную: к какому устройству и в какой порт
@@ -300,13 +303,13 @@ func (s *Server) patchNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 			httpErr(w, 400, "Неизвестный тип устройства")
 			return
 		}
-		for _, v := range []*float64{e.X, e.Y} {
+		for _, v := range []*float64{e.X, e.Y, e.CX, e.CY} {
 			if v != nil && math.Abs(*v) > 1e6 {
 				httpErr(w, 400, "Положение вне карты")
 				return
 			}
 		}
-		if (e.X == nil) != (e.Y == nil) {
+		if (e.X == nil) != (e.Y == nil) || (e.CX == nil) != (e.CY == nil) {
 			httpErr(w, 400, "Не удалось разобрать изменения")
 			return
 		}
@@ -334,12 +337,18 @@ func (s *Server) patchNetmap(w http.ResponseWriter, r *http.Request, _ *User) {
 }
 
 // resetNetmapLayout возвращает автоматическую раскладку, названия и типы остаются.
-func (s *Server) resetNetmapLayout(w http.ResponseWriter, _ *http.Request, _ *User) {
+// С view=core — только на карте без конечных устройств, иначе только на полной.
+func (s *Server) resetNetmapLayout(w http.ResponseWriter, r *http.Request, _ *User) {
+	core := r.URL.Query().Get("view") == "core"
 	s.netmap.edits.Lock()
 	defer s.netmap.edits.Unlock()
 	edits := s.netmapEdits()
 	for id, e := range edits {
-		e.X, e.Y = nil, nil
+		if core {
+			e.CX, e.CY = nil, nil
+		} else {
+			e.X, e.Y = nil, nil
+		}
 		if e == (nodeEdit{}) {
 			delete(edits, id)
 		} else {
