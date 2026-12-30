@@ -1,20 +1,18 @@
 /* Карта без конечных устройств */
 .nc { border: 1px solid var(--line-soft); border-radius: var(--card); background: var(--surface); overflow: hidden; }
-.nc-top { position: relative; }
-.nc .nc-key { position: static; pointer-events: auto; margin: 0; padding: 14px 20px 0; font-size: 12.5px; color: var(--ink-2); }
-.nc-key b { font-weight: 400; }
-.nc-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 14px; }
-.nc-ctl .btn { font-size: 14px; } .nc-ctl .icon-btn { } .nc-ctl .chk-pill { background: var(--surface); }
-.nc-box { overflow-x: auto; padding: 14px 20px 18px; }
-.nc-in { position: relative; transform-origin: 0 0; }
-.nc-size { margin: 0 auto; }
-.nc-wires { position: absolute; inset: 0; overflow: visible; }
+.nc-stage { height: max(440px, calc(100vh - 400px)); border: 0; border-radius: 0; }
+.nc-stage .nm-legend b { font-weight: 400; }
+.nc-empty { padding: 50px 20px; }
+.nc-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.nc-wires { position: absolute; display: block; overflow: visible; }
 .nc-in .dim { opacity: 0.18; }
 .nc-chip { position: absolute; pointer-events: none; height: 22px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11.5px; font-weight: 500; line-height: 19px; text-align: center; white-space: nowrap; }
 .nc-chip.c-lost { background: var(--crit); border-color: var(--crit); color: var(--on-crit); }
 .nc-chip.c-busy { background: var(--port-busy); border-color: var(--port-busy); color: var(--on-port-busy); }
 .nc-card { position: absolute; height: 62px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 10px; border: 1.5px solid var(--map-tile-line); border-radius: 14px; background: var(--map-tile); color: var(--ink); font: inherit; text-align: left; }
 button.nc-card { cursor: pointer; }
+.nc-card.over { border-color: var(--accent); border-width: 4px; }
+.nc-card.dragged { cursor: grabbing; opacity: 0.85; }
 .nc-card:hover { border-color: var(--accent); }
 .nc-card[aria-pressed="true"] { border-color: var(--map-sel); border-width: 2.5px; }
 .nc-card .art { flex: none; }
